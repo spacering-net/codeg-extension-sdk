@@ -54,7 +54,7 @@ export interface HookContext extends RequestContext {
  * or `{}`) changes nothing. Throwing counts as an error and is handled by the
  * manifest's `onError` for this hook.
  *
- * While a hook runs, only read-only host methods, `log`, `notify/*`,
+ * While a hook runs, only read-only host methods, `log`, `notify/*`, `ui/*`,
  * `storage/*`, `settings/get` and `secrets/*` may be called; anything else
  * fails with `invalid_state` (return first, then call).
  */
