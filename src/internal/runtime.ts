@@ -260,9 +260,21 @@ export function createRuntime(
       case "answered":
         // Sent once the handshake completes (Codeg serves host calls only
         // then); awaiting it inside activate would stall the handshake.
-        return waitForHandshake(method, callOptions).then((sendOptions) =>
-          connection.request(method, callParams ?? {}, sendOptions)
-        )
+        return waitForHandshake(method, callOptions).then((deadline) => {
+          if (deadline === undefined) {
+            return connection.request(method, callParams ?? {}, callOptions)
+          }
+          // Checked right before sending: a deadline that passed while the
+          // call waited (its timer not run yet) must not still send it.
+          const left = deadline - Date.now()
+          if (left <= 0) {
+            throw queuedTimeoutError(method, callOptions?.timeoutMs)
+          }
+          return connection.request(method, callParams ?? {}, {
+            ...callOptions,
+            timeoutMs: left,
+          })
+        })
       case "ready":
         return connection.request(method, callParams ?? {}, callOptions)
       case "stopped":
@@ -320,23 +332,33 @@ export function createRuntime(
     )
   }
 
+  const queuedTimeoutError = (
+    method: string,
+    timeoutMs: number | undefined
+  ): CodegError =>
+    new CodegError(
+      ErrorCode.Timeout,
+      `\`${method}\` got no answer within ${timeoutMs ?? 0} ms`
+    )
+
   /**
    * Waits for `initialized`, honouring the call's signal and timeout while
-   * it waits; resolves with the options to send the request with (the
-   * timeout reduced by the time spent waiting).
+   * it waits; resolves with the call's deadline (`Date.now()` time by which
+   * it must be sent and answered), if it has a timeout.
    */
   const waitForHandshake = (
     method: string,
     callOptions: CallOptions | undefined
-  ): Promise<CallOptions | undefined> => {
+  ): Promise<number | undefined> => {
     if (phase === "activating" && stalled) {
       return Promise.reject(stallError())
     }
     const signal = callOptions?.signal
     if (signal?.aborted) return Promise.reject(abortReason(signal))
     const timeoutMs = callOptions?.timeoutMs
-    const queuedAt = Date.now()
-    return new Promise<CallOptions | undefined>((resolve, reject) => {
+    const deadline =
+      timeoutMs === undefined ? undefined : Date.now() + timeoutMs
+    return new Promise<number | undefined>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined
       const settle = (): void => {
         waiting.delete(entry)
@@ -346,14 +368,11 @@ export function createRuntime(
       const entry: Waiting = {
         release(): void {
           settle()
-          resolve(
-            timeoutMs === undefined
-              ? callOptions
-              : {
-                  ...callOptions,
-                  timeoutMs: Math.max(0, timeoutMs - (Date.now() - queuedAt)),
-                }
-          )
+          if (deadline !== undefined && deadline - Date.now() <= 0) {
+            reject(queuedTimeoutError(method, timeoutMs))
+            return
+          }
+          resolve(deadline)
         },
         fail(error: unknown): void {
           settle()
@@ -367,12 +386,7 @@ export function createRuntime(
       signal?.addEventListener("abort", onAbort, { once: true })
       if (timeoutMs !== undefined) {
         timer = setTimeout(() => {
-          entry.fail(
-            new CodegError(
-              ErrorCode.Timeout,
-              `\`${method}\` got no answer within ${timeoutMs} ms`
-            )
-          )
+          entry.fail(queuedTimeoutError(method, timeoutMs))
         }, timeoutMs)
       }
       armStallTimer()

@@ -122,4 +122,26 @@ describe("timeouts", () => {
     // It gave up before it was sent: nothing reaches Codeg.
     expect(started.requests).toEqual([])
   })
+
+  it("does not send a queued host request whose deadline passed before its timer ran", async () => {
+    let call: Promise<unknown> | undefined
+    const started = start(
+      defineExtension({
+        activate(codeg) {
+          call = codeg.storage
+            .set({ key: "k", value: 1 }, { timeoutMs: 1000 })
+            .catch((error: unknown) => error)
+        },
+      })
+    )
+    await started.host.request("initialize", initParams())
+    // The clock passes the deadline, but the queued call's timer has not
+    // run yet when `initialized` arrives.
+    vi.setSystemTime(Date.now() + 1500)
+    started.host.notify("initialized", undefined)
+    await started.flush()
+    await expect(call).resolves.toMatchObject({ code: ErrorCode.Timeout })
+    // It was never sent, so it cannot have changed anything in Codeg.
+    expect(started.requests).toEqual([])
+  })
 })
