@@ -132,14 +132,32 @@ export type ToolHandler = (
 ) => unknown | Promise<unknown>
 
 /**
+ * The host API a settings migration may use: in `migrate` mode Codeg serves
+ * only `log` and `settings/get`.
+ */
+export interface MigrateCodeg {
+  /** `codeg.log`: writes to the extension's log. */
+  readonly log: Logger
+  /** `codeg.settings.get`: reads the settings (secret settings left out). */
+  readonly settings: Pick<SettingsApi, "get">
+}
+
+/** What a settings migration is told besides the migration's params. */
+export interface MigrateContext extends RequestContext {
+  /** The host methods allowed while migrating: `log` and `settings.get`. */
+  readonly codeg: MigrateCodeg
+}
+
+/**
  * Migrates settings written under an older settings version
  * (`contributes.settings.migrate: true`). Runs in a process started only for
- * this: the only host methods it may call are `log` and `settings/get`, and
- * secret settings are neither given nor may be returned.
+ * this: the only host methods it may call are `log` and `settings/get`
+ * (`context.codeg`), and secret settings are neither given nor may be
+ * returned.
  */
 export type SettingsMigrator = (
   params: SettingsMigrateParams,
-  context: RequestContext
+  context: MigrateContext
 ) => SettingsMigrateResult["value"] | Promise<SettingsMigrateResult["value"]>
 
 // ---------------------------------------------------------------------------

@@ -28,6 +28,8 @@ export type {
   HooksNamespace,
   LineTransport,
   Logger,
+  MigrateCodeg,
+  MigrateContext,
   NavNamespace,
   NotifyNamespace,
   PanelRequestContext,

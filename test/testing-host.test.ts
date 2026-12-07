@@ -393,4 +393,37 @@ describe("testing host", () => {
     ).resolves.toEqual({ value: { teams: ["a"], fromVersion: 1 } })
     await host.unload()
   })
+
+  it("gives migrateSettings log and settings.get, and nothing else", async () => {
+    const host = createTestHost({
+      mode: "migrate",
+      settings: { team: "a", token: "t" },
+      secrets: { token: "t" },
+    })
+    let exposed: string[] = []
+    await host.load(
+      defineExtension({
+        activate: vi.fn(),
+        async migrateSettings(params, context) {
+          exposed = Object.keys(context.codeg).sort()
+          const current = await context.codeg.settings.get()
+          context.codeg.log.info("migrating", { from: params.fromVersion })
+          return { teams: [current.values.team] }
+        },
+      })
+    )
+    await expect(
+      host.migrateSettings({ fromVersion: 1, value: { team: "a" } })
+    ).resolves.toEqual({ value: { teams: ["a"] } })
+    expect(exposed).toEqual(["log", "settings"])
+    // The secret setting is left out of what settings/get returns.
+    expect(host.assertCalled("settings/get").outcome).toEqual({
+      ok: true,
+      result: { values: { team: "a" } },
+    })
+    expect(host.logs).toEqual([
+      { level: "info", message: "migrating", data: { from: 1 } },
+    ])
+    await host.unload()
+  })
 })

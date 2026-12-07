@@ -8,6 +8,7 @@ import type {
   ExtensionDefinition,
   HookHandler,
   Logger,
+  MigrateCodeg,
   NotifyNamespace,
   PanelRequestHandler,
   PanelRequestHandlers,
@@ -789,7 +790,22 @@ export function createRuntime(
         )
       }
       const migrateParams = raw as unknown as SettingsMigrateParams
-      const value: unknown = await migrate(migrateParams, { signal })
+      const built = codeg
+      if (built === undefined) {
+        throw new CodegError(
+          ErrorCode.InvalidState,
+          "`settings/migrate` arrived before the handshake completed"
+        )
+      }
+      // Only what migrate mode serves (§4): `log` and `settings/get`.
+      const migrateCodeg: MigrateCodeg = Object.freeze({
+        log: built.log,
+        settings: Object.freeze({ get: built.settings.get }),
+      })
+      const value: unknown = await migrate(migrateParams, {
+        signal,
+        codeg: migrateCodeg,
+      })
       if (!isObject(value)) {
         throw new CodegError(
           ErrorCode.InternalError,
