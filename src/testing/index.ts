@@ -73,10 +73,16 @@ export interface TestHostOptions {
   /**
    * Secret values, by key (default: none): what `secrets/*` reads and
    * writes. In `migrate` mode their keys are also reported as the secret
-   * settings that have a value (`setSecretKeys`), and left out of the
-   * settings.
+   * settings that have a value (`setSecretKeys`) and among every secret
+   * setting (`secretSettingKeys`), and left out of the settings.
    */
   secrets?: Record<string, string>
+  /**
+   * In `migrate` mode: secret settings of the new schema that have no value
+   * (default: none). Reported, with the keys of `secrets`, as every secret
+   * setting (`secretSettingKeys`), and left out of the settings.
+   */
+  secretSettingKeys?: string[]
   /** Default `en`. */
   locale?: string
   /** Default: the platform the tests run on. */
@@ -259,7 +265,8 @@ export function createTestHost(options?: TestHostOptions): TestHost {
   }
 
   /** The secret settings' keys (in `migrate` mode they are never shown). */
-  const secretSettingKeys = (): Set<string> => new Set(secrets.keys())
+  const secretSettingKeys = (): Set<string> =>
+    new Set([...secrets.keys(), ...(hostOptions.secretSettingKeys ?? [])])
 
   const visibleSettings = (): Record<string, unknown> => {
     if (mode !== "migrate") return { ...settings }
@@ -487,6 +494,10 @@ export function createTestHost(options?: TestHostOptions): TestHost {
     }
     if (mode === "migrate" && secrets.size > 0) {
       params.setSecretKeys = [...secrets.keys()].sort()
+    }
+    const allSecretKeys = secretSettingKeys()
+    if (mode === "migrate" && allSecretKeys.size > 0) {
+      params.secretSettingKeys = [...allSecretKeys].sort()
     }
     return params
   }

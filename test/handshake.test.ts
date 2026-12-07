@@ -255,6 +255,37 @@ describe("handshake", () => {
     })
   })
 
+  it("rejects a migrated value that contains a secret setting with no value", async () => {
+    const started = start(
+      defineExtension({
+        activate: noop,
+        migrateSettings(params) {
+          return { ...params.value, webhook: "https://example.test/hook" }
+        },
+      })
+    )
+    // `webhook` is a secret field of the new schema that has no value yet:
+    // only `secretSettingKeys` names it.
+    await started.handshake(
+      initParams({
+        mode: "migrate",
+        settings: { team: "a" },
+        setSecretKeys: ["token"],
+        secretSettingKeys: ["token", "webhook"],
+      })
+    )
+    await expect(
+      started.host.request("settings/migrate", {
+        fromVersion: 1,
+        value: { team: "a" },
+        setSecretKeys: ["token"],
+      })
+    ).rejects.toMatchObject({
+      code: ErrorCode.InternalError,
+      data: { secretKeys: ["webhook"] },
+    })
+  })
+
   it("runs deactivate on shutdown and exits on exit", async () => {
     const deactivate = vi.fn(async () => {
       await Promise.resolve()

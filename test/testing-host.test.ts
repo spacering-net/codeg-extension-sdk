@@ -4,7 +4,9 @@ import {
   CodegError,
   defineExtension,
   ErrorCode,
+  initializeParams,
   type Codeg,
+  type InitializeParams,
   type PromptBeforeInput,
 } from "../src/index.js"
 import { createTestHost } from "../src/testing/index.js"
@@ -391,6 +393,36 @@ describe("testing host", () => {
         setSecretKeys: ["token"],
       })
     ).resolves.toEqual({ value: { teams: ["a"], fromVersion: 1 } })
+    await host.unload()
+  })
+
+  it("reports every secret setting in migrate mode, with or without a value", async () => {
+    const host = createTestHost({
+      mode: "migrate",
+      settings: { team: "a", token: "t", webhook: "w" },
+      secrets: { token: "t" },
+      secretSettingKeys: ["webhook"],
+    })
+    let seen: Readonly<InitializeParams> | undefined
+    await host.load(
+      defineExtension({
+        activate: vi.fn(),
+        migrateSettings(params) {
+          seen = initializeParams()
+          return { ...params.value, webhook: "copied" }
+        },
+      })
+    )
+    await expect(
+      host.migrateSettings({ fromVersion: 1, value: { team: "a" } })
+    ).rejects.toMatchObject({
+      code: ErrorCode.InternalError,
+      data: { secretKeys: ["webhook"] },
+    })
+    expect(seen?.setSecretKeys).toEqual(["token"])
+    expect(seen?.secretSettingKeys).toEqual(["token", "webhook"])
+    // Neither secret setting is sent as a plain setting.
+    expect(seen?.settings).toEqual({ team: "a" })
     await host.unload()
   })
 

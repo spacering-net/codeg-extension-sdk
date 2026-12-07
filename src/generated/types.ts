@@ -1711,6 +1711,12 @@ export interface InitializeParams {
    * sent). Omitted when empty.
    */
   setSecretKeys?: string[]
+  /**
+   * In `migrate` mode: the keys of every secret field of the new settings
+   * schema, whether or not it has a value, so the extension can refuse a
+   * migration result that carries one. Omitted when empty.
+   */
+  secretSettingKeys?: SettingKey[]
   /** Codeg's interface language, e.g. `zh-CN`. */
   locale: string
   /** The platform the backend runs on. */

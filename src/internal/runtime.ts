@@ -918,7 +918,12 @@ export function createRuntime(
           `migrateSettings returned ${describeValue(value)}; it returns the migrated values as an object`
         )
       }
+      // Every secret field of the new schema (`secretSettingKeys`), plus the
+      // ones that have a value, as both messages report them.
       const secretKeys = new Set<string>([
+        ...(Array.isArray(init.secretSettingKeys)
+          ? init.secretSettingKeys
+          : []),
         ...(init.setSecretKeys ?? []),
         ...(Array.isArray(migrateParams.setSecretKeys)
           ? migrateParams.setSecretKeys
