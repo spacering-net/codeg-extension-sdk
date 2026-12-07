@@ -17,16 +17,23 @@
 
 import type { CallOptions } from "../call-options.js"
 import type { Disposable } from "../disposable.js"
-import type { FrameHostMethodName, HostMethods } from "../generated/meta.js"
+import { CodegError, ErrorCode } from "../errors.js"
+import {
+  FRAME,
+  type FrameHostMethodName,
+  type HostMethods,
+} from "../generated/meta.js"
 import type {
   ApiVersion,
   FrameBootstrap,
   FrameContext,
   FrameReadyParams,
   FrameRevokedParams,
+  FrameWindowMessage,
   InstanceId,
+  Message,
 } from "../generated/types.js"
-import { notImplemented } from "../internal/not-implemented.js"
+import { JsonRpcConnection, type MessageChannelLike } from "../internal/rpc.js"
 
 export { FRAME, FRAME_HOST_METHODS } from "../generated/meta.js"
 export type {
@@ -119,10 +126,88 @@ export interface ConnectOptions {
   applyTheme?: boolean
 }
 
+/** How long {@link connect} waits for `frame/ready` by default. */
+const DEFAULT_READY_TIMEOUT_MS = 10_000
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+}
+
 /** Reads the bootstrap Codeg injected into the document. */
 export function readBootstrap(doc?: Document): FrameBootstrap {
-  // NOT_IMPLEMENTED(SDK)
-  throw notImplemented("SDK", doc)
+  const source = doc ?? globalThis.document
+  const element =
+    source === undefined
+      ? null
+      : source.getElementById(FRAME.bootstrapElementId)
+  const text = element?.textContent ?? ""
+  if (text.trim() === "") {
+    throw new CodegError(
+      ErrorCode.Unavailable,
+      `no Codeg frame bootstrap (#${FRAME.bootstrapElementId}) in this document; is it shown in a Codeg iframe panel?`
+    )
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new CodegError(
+      ErrorCode.InvalidParams,
+      "the Codeg frame bootstrap is not JSON"
+    )
+  }
+  if (
+    !isObject(parsed) ||
+    typeof parsed.version !== "number" ||
+    typeof parsed.credential !== "string" ||
+    parsed.credential === ""
+  ) {
+    throw new CodegError(
+      ErrorCode.InvalidParams,
+      "the Codeg frame bootstrap needs a version and a credential"
+    )
+  }
+  return { version: parsed.version, credential: parsed.credential }
+}
+
+/** A message channel over one end of a `MessageChannel`. */
+function portChannel(port: MessagePort): MessageChannelLike {
+  const closeListeners: (() => void)[] = []
+  let closed = false
+  const markClosed = (): void => {
+    if (closed) return
+    closed = true
+    for (const listener of closeListeners.splice(0)) listener()
+  }
+  return {
+    send(message: Message): void {
+      if (closed) {
+        throw new CodegError(
+          ErrorCode.Unavailable,
+          "the panel's port is closed"
+        )
+      }
+      port.postMessage(message)
+    },
+    onMessage(receiver: (message: unknown) => void): void {
+      port.addEventListener("message", (event: MessageEvent) => {
+        receiver(event.data)
+      })
+      // Where the platform tells (Node, recent Chromium), the other end
+      // closing closes this one too.
+      port.addEventListener("close", () => markClosed())
+      port.start()
+    },
+    onClose(listener: () => void): void {
+      if (closed) listener()
+      else closeListeners.push(listener)
+    },
+    close(): void {
+      if (closed) return
+      port.close()
+      markClosed()
+    },
+  }
 }
 
 /**
@@ -130,17 +215,250 @@ export function readBootstrap(doc?: Document): FrameBootstrap {
  * once `frame/ready` arrives. Call it once per document.
  */
 export function connect(options?: ConnectOptions): Promise<FrameClient> {
-  // NOT_IMPLEMENTED(SDK)
-  throw notImplemented("SDK", options)
+  return new Promise<FrameClient>((resolve, reject) => {
+    const doc = options?.document ?? globalThis.document
+    const bootstrap = readBootstrap(doc)
+    const parent =
+      options?.parent ??
+      (typeof window === "undefined" ? undefined : window.parent)
+    if (parent === undefined || parent === null) {
+      throw new CodegError(
+        ErrorCode.Unavailable,
+        "no parent window to connect to; is this document shown in a Codeg iframe panel?"
+      )
+    }
+    const themed = options?.applyTheme ?? true
+    const themeTarget =
+      themed && doc !== undefined ? doc.documentElement : undefined
+
+    const channel = new MessageChannel()
+    const connection = new JsonRpcConnection(portChannel(channel.port1))
+
+    let ready: FrameReadyParams | undefined
+    let context: FrameContext | undefined
+    let revoked = false
+    const contextListeners = new Set<{ fn: (context: FrameContext) => void }>()
+    const revokedListeners = new Set<{
+      fn: (params: FrameRevokedParams) => void
+    }>()
+
+    const timeoutMs = options?.timeoutMs ?? DEFAULT_READY_TIMEOUT_MS
+    const timer = setTimeout(() => {
+      reject(
+        new CodegError(
+          ErrorCode.Timeout,
+          `Codeg did not accept the panel's port within ${timeoutMs} ms (no frame/ready)`
+        )
+      )
+      connection.close()
+    }, timeoutMs)
+    // Revoked or closed before `frame/ready`: give up at once.
+    connection.onClose(() => {
+      if (ready !== undefined) return
+      clearTimeout(timer)
+      reject(
+        new CodegError(
+          ErrorCode.Unavailable,
+          "the panel's port closed before Codeg accepted it"
+        )
+      )
+    })
+
+    const revokedError = (): CodegError =>
+      new CodegError(ErrorCode.Unavailable, "the panel's port was revoked")
+
+    const listen = <T>(
+      set: Set<{ fn: (value: T) => void }>,
+      fn: (value: T) => void
+    ): Disposable => {
+      const entry = { fn }
+      set.add(entry)
+      return {
+        dispose(): void {
+          set.delete(entry)
+        },
+      }
+    }
+
+    const requestResize = (height: number): void => {
+      if (revoked || connection.closed) return
+      const clamped = Number.isFinite(height)
+        ? Math.min(FRAME.maxHeight, Math.max(0, Math.ceil(height)))
+        : 0
+      try {
+        connection.notify("frame/resize", { height: clamped })
+      } catch {
+        // The port is gone; nothing to resize.
+      }
+    }
+
+    const buildClient = (params: FrameReadyParams): FrameClient => ({
+      api: params.api,
+      instance: params.instance,
+      panel: params.panel,
+      frameId: params.frameId,
+      methods: Object.freeze([...params.methods]),
+      get context(): FrameContext {
+        return context ?? params.context
+      },
+      get revoked(): boolean {
+        return revoked
+      },
+      request<T = unknown>(
+        name: string,
+        input?: unknown,
+        callOptions?: CallOptions
+      ): Promise<T> {
+        if (revoked) return Promise.reject(revokedError())
+        return connection.request(
+          "frame/request",
+          input === undefined ? { name } : { name, input },
+          callOptions
+        ) as Promise<T>
+      },
+      call<M extends FrameHostMethodName>(
+        method: M,
+        callParams: HostMethods[M]["params"],
+        callOptions?: CallOptions
+      ): Promise<HostMethods[M]["result"]> {
+        if (revoked) return Promise.reject(revokedError())
+        if (!params.methods.includes(method)) {
+          return Promise.reject(
+            new CodegError(
+              ErrorCode.CapabilityDenied,
+              `this panel may not call \`${method}\` (not in the methods Codeg allowed for it)`
+            )
+          )
+        }
+        return connection.request(
+          method,
+          callParams ?? {},
+          callOptions
+        ) as Promise<HostMethods[M]["result"]>
+      },
+      has(method: string): boolean {
+        return !revoked && params.methods.includes(method)
+      },
+      onContext(listener: (context: FrameContext) => void): Disposable {
+        return listen(contextListeners, listener)
+      },
+      onRevoked(listener: (params: FrameRevokedParams) => void): Disposable {
+        return listen(revokedListeners, listener)
+      },
+      requestResize,
+      autoResize(element?: Element): Disposable {
+        const target = element ?? doc?.documentElement
+        if (target === undefined) return { dispose: () => undefined }
+        const measure = (): void => requestResize(target.scrollHeight)
+        measure()
+        if (typeof ResizeObserver === "undefined") {
+          return { dispose: () => undefined }
+        }
+        const observer = new ResizeObserver(measure)
+        observer.observe(target)
+        return {
+          dispose(): void {
+            observer.disconnect()
+          },
+        }
+      },
+      close(): void {
+        connection.close()
+      },
+    })
+
+    connection.onNotification("frame/ready", (raw) => {
+      if (ready !== undefined) return
+      if (
+        !isObject(raw) ||
+        !isObject(raw.context) ||
+        !Array.isArray(raw.methods) ||
+        typeof raw.panel !== "string"
+      ) {
+        clearTimeout(timer)
+        connection.close()
+        reject(
+          new CodegError(ErrorCode.InvalidParams, "a malformed frame/ready")
+        )
+        return
+      }
+      const params = raw as unknown as FrameReadyParams
+      ready = params
+      context = params.context
+      clearTimeout(timer)
+      if (themeTarget !== undefined) applyTheme(params.context, themeTarget)
+      resolve(buildClient(params))
+    })
+
+    connection.onNotification("frame/context", (raw) => {
+      if (ready === undefined || revoked || !isObject(raw)) return
+      const next = raw as unknown as FrameContext
+      context = next
+      if (themeTarget !== undefined) applyTheme(next, themeTarget)
+      for (const { fn } of [...contextListeners]) {
+        try {
+          fn(next)
+        } catch (error) {
+          console.error(error)
+        }
+      }
+    })
+
+    connection.onNotification("frame/revoked", (raw) => {
+      if (revoked) return
+      revoked = true
+      const params: FrameRevokedParams = isObject(raw)
+        ? (raw as unknown as FrameRevokedParams)
+        : { reason: "closed" }
+      for (const { fn } of [...revokedListeners]) {
+        try {
+          fn(params)
+        } catch (error) {
+          console.error(error)
+        }
+      }
+      connection.close({
+        code: ErrorCode.Unavailable,
+        message: "the panel's port was revoked",
+      })
+    })
+
+    const hello: FrameWindowMessage = {
+      type: FRAME.helloType,
+      version: FRAME.version,
+      credential: bootstrap.credential,
+    }
+    // The panel's document is sandboxed without allow-same-origin, so its
+    // origin is opaque and the parent's origin cannot be named.
+    parent.postMessage(hello, "*", [channel.port2])
+  })
 }
+
+/** The CSS variables `applyTheme` set on each element, to clear stale ones. */
+const appliedVariables = new WeakMap<object, Set<string>>()
 
 /**
  * Sets Codeg's theme on an element: its CSS variables, and the `dark`
  * class / `color-scheme` for the mode.
  */
 export function applyTheme(context: FrameContext, element?: HTMLElement): void {
-  // NOT_IMPLEMENTED(SDK)
-  throw notImplemented("SDK", context, element)
+  const target = element ?? globalThis.document?.documentElement
+  if (target === undefined) return
+  const variables = context.theme.variables
+  const previous = appliedVariables.get(target) ?? new Set<string>()
+  const current = new Set<string>()
+  for (const [name, value] of Object.entries(variables)) {
+    if (!name.startsWith("--") || typeof value !== "string") continue
+    target.style.setProperty(name, value)
+    current.add(name)
+  }
+  for (const name of previous) {
+    if (!current.has(name)) target.style.removeProperty(name)
+  }
+  appliedVariables.set(target, current)
+  const dark = context.theme.mode === "dark"
+  target.classList.toggle("dark", dark)
+  target.style.setProperty("color-scheme", dark ? "dark" : "light")
 }
 
 /** What `frame/ready` carried, for code that keeps its own state. */

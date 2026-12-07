@@ -18,7 +18,6 @@
  */
 
 import type { PanelPost, PanelStatePatch } from "../generated/types.js"
-import { notImplemented } from "../internal/not-implemented.js"
 
 export type {
   PanelPost,
@@ -45,8 +44,8 @@ export interface ItemRef {
   $item: string
 }
 
-/** A literal, or a value read from state. */
-export type DynamicValue<T = unknown> = T | StateRef
+/** A literal, a value read from state, or a field of the current repeat item. */
+export type DynamicValue<T = unknown> = T | StateRef | ItemRef
 
 /** Comparison operators of a visibility condition (one per condition). */
 export interface ComparisonOperators {
@@ -232,20 +231,17 @@ export interface HostActionParams {
 
 /** `{ $state: path }`. */
 export function state(path: string): StateRef {
-  // NOT_IMPLEMENTED(SDK)
-  throw notImplemented("SDK", path)
+  return { $state: path }
 }
 
 /** `{ $bindState: path }`. */
 export function bindState(path: string): BindStateRef {
-  // NOT_IMPLEMENTED(SDK)
-  throw notImplemented("SDK", path)
+  return { $bindState: path }
 }
 
 /** `{ $item: field }`. */
 export function item(field?: string): ItemRef {
-  // NOT_IMPLEMENTED(SDK)
-  throw notImplemented("SDK", field)
+  return { $item: field ?? "" }
 }
 
 /** One element. */
@@ -254,8 +250,9 @@ export function element<P extends Record<string, unknown>>(
   props: P,
   children?: string[]
 ): UIElement<P> {
-  // NOT_IMPLEMENTED(SDK)
-  throw notImplemented("SDK", type, props, children)
+  return children === undefined
+    ? { type, props }
+    : { type, props, children: [...children] }
 }
 
 /** An action binding for one of Codeg's actions. */
@@ -264,8 +261,13 @@ export function hostAction<A extends HostActionName>(
   params: HostActionParams[A],
   extra?: Omit<ActionBinding, "action" | "params">
 ): ActionBinding {
-  // NOT_IMPLEMENTED(SDK)
-  throw notImplemented("SDK", name, params, extra)
+  const bound: Record<string, DynamicValue> = {}
+  for (const [key, value] of Object.entries(
+    params as unknown as Record<string, DynamicValue>
+  )) {
+    if (value !== undefined) bound[key] = value
+  }
+  return { ...extra, action: name, params: bound }
 }
 
 /** `codeg.request`: an action that sends a named request to the process. */
@@ -274,8 +276,53 @@ export function request(
   input?: DynamicValue,
   extra?: Omit<ActionBinding, "action" | "params">
 ): ActionBinding {
-  // NOT_IMPLEMENTED(SDK)
-  throw notImplemented("SDK", name, input, extra)
+  return hostAction(
+    HostAction.request,
+    input === undefined ? { name } : { name, input },
+    extra
+  )
+}
+
+/** Throws unless `spec` has its root and every child key, and no cycle. */
+function checkSpec(root: string, elements: Record<string, UIElement>): void {
+  const has = (key: string): boolean => Object.hasOwn(elements, key)
+  if (!has(root)) {
+    throw new Error(`the spec's root element "${root}" is missing`)
+  }
+  const childrenOf = (key: string): string[] => {
+    const el = elements[key]
+    if (el === undefined) return []
+    const keys = [...(el.children ?? [])]
+    for (const slot of Object.values(el.slots ?? {})) keys.push(...slot)
+    return keys
+  }
+  for (const key of Object.keys(elements)) {
+    for (const child of childrenOf(key)) {
+      if (!has(child)) {
+        throw new Error(
+          `element "${key}" names child "${child}", which is not in the spec`
+        )
+      }
+    }
+  }
+  // Depth-first search over every element: grey = on the current path.
+  const colour = new Map<string, "grey" | "black">()
+  const visit = (key: string, path: string[]): void => {
+    const seen = colour.get(key)
+    if (seen === "black") return
+    if (seen === "grey") {
+      const start = path.indexOf(key)
+      throw new Error(
+        `the spec's children form a cycle: ${[...path.slice(start), key].join(" → ")}`
+      )
+    }
+    colour.set(key, "grey")
+    path.push(key)
+    for (const child of childrenOf(key)) visit(child, path)
+    path.pop()
+    colour.set(key, "black")
+  }
+  for (const key of Object.keys(elements)) visit(key, [])
 }
 
 /** Assembles a spec; throws if `root` or a child key is missing, or children form a cycle. */
@@ -284,8 +331,10 @@ export function spec(
   elements: Record<string, UIElement>,
   initialState?: Record<string, unknown>
 ): Spec {
-  // NOT_IMPLEMENTED(SDK)
-  throw notImplemented("SDK", root, elements, initialState)
+  checkSpec(root, elements)
+  return initialState === undefined
+    ? { root, elements: { ...elements } }
+    : { root, elements: { ...elements }, state: initialState }
 }
 
 /** Builds a spec element by element. */
@@ -300,8 +349,51 @@ export interface SpecBuilder {
 
 /** Starts a {@link SpecBuilder}. */
 export function createSpec(): SpecBuilder {
-  // NOT_IMPLEMENTED(SDK)
-  throw notImplemented("SDK")
+  const elements: Record<string, UIElement> = {}
+  let initial: Record<string, unknown> | undefined
+  const builder: SpecBuilder = {
+    add(key: string, el: UIElement): SpecBuilder {
+      Object.defineProperty(elements, key, {
+        value: el,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      })
+      return builder
+    },
+    state(value: Record<string, unknown>): SpecBuilder {
+      initial = value
+      return builder
+    },
+    build(root: string): Spec {
+      return spec(root, elements, initial)
+    },
+  }
+  return builder
+}
+
+/** Path segments that would reach an object's prototype. */
+const FORBIDDEN_SEGMENTS = new Set(["__proto__", "constructor", "prototype"])
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+}
+
+/** Throws when a value (deeply) has its own `__proto__` key. */
+function checkValue(pointer: string, value: unknown, seen: Set<object>): void {
+  if (value === null || typeof value !== "object") return
+  if (seen.has(value)) return
+  seen.add(value)
+  if (Array.isArray(value)) {
+    for (const entry of value) checkValue(pointer, entry, seen)
+    return
+  }
+  if (Object.hasOwn(value, "__proto__")) {
+    throw new Error(
+      `the value for "${pointer}" has a "__proto__" key, which a panel's state cannot hold`
+    )
+  }
+  for (const entry of Object.values(value)) checkValue(pointer, entry, seen)
 }
 
 /**
@@ -309,8 +401,33 @@ export function createSpec(): SpecBuilder {
  * pointer may pass through `__proto__`, `constructor` or `prototype`.
  */
 export function statePatch(entries: Record<string, unknown>): PanelStatePatch {
-  // NOT_IMPLEMENTED(SDK)
-  throw notImplemented("SDK", entries)
+  const patch: PanelStatePatch = {}
+  for (const [pointer, value] of Object.entries(entries)) {
+    if (pointer === "") {
+      if (!isPlainObject(value)) {
+        throw new Error(
+          'the pointer "" replaces the whole state, so its value must be an object'
+        )
+      }
+    } else {
+      if (!pointer.startsWith("/")) {
+        throw new Error(
+          `"${pointer}" is not a JSON Pointer (it must be "" or start with "/")`
+        )
+      }
+      for (const raw of pointer.slice(1).split("/")) {
+        const segment = raw.replaceAll("~1", "/").replaceAll("~0", "~")
+        if (FORBIDDEN_SEGMENTS.has(segment)) {
+          throw new Error(
+            `the pointer "${pointer}" passes through "${segment}", which a panel's state cannot be written through`
+          )
+        }
+      }
+    }
+    checkValue(pointer, value, new Set())
+    patch[pointer] = value
+  }
+  return patch
 }
 
 /** The `ui/panelPost` params for a panel (what `codeg.panels.post` sends). */
@@ -318,6 +435,11 @@ export function panelPost(
   panel: string,
   update: { spec?: Spec; state?: PanelStatePatch }
 ): PanelPost {
-  // NOT_IMPLEMENTED(SDK)
-  throw notImplemented("SDK", panel, update)
+  const post: PanelPost = { panel }
+  if (update.spec !== undefined) {
+    checkSpec(update.spec.root, update.spec.elements)
+    post.spec = update.spec
+  }
+  if (update.state !== undefined) post.state = statePatch(update.state)
+  return post
 }

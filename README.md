@@ -2,17 +2,16 @@
 
 The SDK for writing [Codeg](https://codeg.ai) extensions.
 
-| Import | Runs in | What |
-|---|---|---|
-| `@codeg/extension` | the extension process (Node ≥ 20) | `defineExtension`, the `codeg` object (host API by namespace, hooks, events, commands, panels, tools, status bar, nav badge, settings, storage, secrets, log), errors, the generated wire types |
-| `@codeg/extension/frame` | an iframe panel (browser) | the bridge to Codeg: handshake, `request(name, input)`, host API calls a frame may make, context updates, resize |
-| `@codeg/extension/spec` | anywhere | json-render panel spec types and builders, Codeg's panel actions (`codeg.request`, `codeg.openConversation`, …) |
-| `@codeg/extension/testing` | tests | `createTestHost()`: a fake Codeg that runs hooks, events, commands, panel requests and tools, fakes host methods and records calls |
+| Import                     | Runs in                           | What                                                                                                                                                                                            |
+| -------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@codeg/extension`         | the extension process (Node ≥ 20) | `defineExtension`, the `codeg` object (host API by namespace, hooks, events, commands, panels, tools, status bar, nav badge, settings, storage, secrets, log), errors, the generated wire types |
+| `@codeg/extension/frame`   | an iframe panel (browser)         | the bridge to Codeg: handshake, `request(name, input)`, host API calls a frame may make, context updates, resize                                                                                |
+| `@codeg/extension/spec`    | anywhere                          | json-render panel spec types and builders, Codeg's panel actions (`codeg.request`, `codeg.openConversation`, …)                                                                                 |
+| `@codeg/extension/testing` | tests                             | `createTestHost()`: a fake Codeg that runs hooks, events, commands, panel requests and tools, fakes host methods and records calls                                                              |
 
 Documentation lives in the Codeg docs, under "Extensions".
 
-> Work in progress. Not published yet. The function bodies are being
-> written; the API below is the one they implement.
+> Not published yet.
 
 ## Example
 
@@ -50,10 +49,79 @@ starts the JSON-RPC client on stdin/stdout by itself when Codeg sets
 `CODEG_EXTENSION_ID`. Register every handler inside `activate`: when it
 returns, the SDK tells Codeg what the process handles.
 
+Codeg serves host requests once the handshake is complete, so do not await
+one inside `activate`: start the work and let it finish later (a request
+made during `activate` is sent as soon as the handshake completes).
+`statusBar.set` and `nav.setBadge` called during `activate` go out with the
+handshake and show right away.
+
+While a hook runs, only read-only methods, `log`, `notify/*`, `ui/*`,
+`storage/*`, `settings/get` and `secrets/*` may be called; anything else fails
+with `invalid_state`. Return the hook's result first, then call.
+`permission.request` decisions use the Agent Client Protocol's spelling:
+`allow_once`, `allow_always`, `reject_once`, `reject_always` (or `ask`).
+
 Every host method takes its params object and an optional
 `{ signal, timeoutMs }`; aborting sends `$/cancelRequest`. Failures reject
 with a `CodegError` whose `code` is one of `ErrorCode` (`CapabilityDenied`,
 `InvalidState`, …).
+
+## Testing
+
+```ts
+import { describe, expect, it } from "vitest"
+import { createTestHost } from "@codeg/extension/testing"
+import extension from "../src/index.js"
+
+describe("command guard", () => {
+  it("rejects rm -rf /", async () => {
+    const host = createTestHost({ grantedCapabilities: ["hooks:permission"] })
+    await host.load(extension)
+    const out = await host.runHook("permission.request", {
+      agent: "claude_code",
+      requestId: "r-1",
+      toolCall: { kind: "execute", rawInput: { command: "rm -rf /" } },
+      options: [{ optionId: "o1", name: "Reject", kind: "reject_once" }],
+    })
+    expect(out).toEqual({
+      decision: "reject_once",
+      reason: "rm -rf / is blocked",
+    })
+  })
+})
+```
+
+The test host runs the real SDK runtime over an in-memory connection and
+checks host calls like Codeg does (capabilities, the hook rule, migrate
+mode). `storage/*`, `settings/get` and `secrets/*` work in memory; fake any
+other method with `host.mock(method, valueOrFunction)`, and check calls with
+`host.calls()`, `host.assertCalled(method, params)`.
+
+## Panels
+
+```ts
+// A declarative panel's spec, built in the process and pushed to Codeg.
+import { element, item, request, spec, state } from "@codeg/extension/spec"
+
+const board = spec("list", {
+  list: { ...element("Stack", {}, ["row"]), repeat: { statePath: "/issues" } },
+  row: {
+    ...element("Button", { label: item("title") }),
+    on: { press: request("open", { key: item("key") }) },
+  },
+})
+codeg.panels.post("board", { spec: board, state: { "/issues": [] } })
+```
+
+```ts
+// An iframe panel (ui: "frame"), bundled into the panel's HTML.
+import { connect } from "@codeg/extension/frame"
+
+const codeg = await connect()
+const issues = await codeg.request("list", { project: "PROJ" })
+codeg.onContext((context) => console.log(context.locale))
+codeg.autoResize()
+```
 
 ## Package layout
 
@@ -95,13 +163,13 @@ its minor version follows the method table's `since`.
 
 ## Scripts
 
-| Script | What |
-|---|---|
-| `pnpm run build` | `tsc` to `dist/` (ESM + `.d.ts`) |
-| `pnpm run typecheck` | `tsc --noEmit` over sources, tests and scripts |
-| `pnpm test` | vitest |
-| `pnpm run sync-schema` | see above |
-| `pnpm run ci` | typecheck, test, build |
+| Script                 | What                                           |
+| ---------------------- | ---------------------------------------------- |
+| `pnpm run build`       | `tsc` to `dist/` (ESM + `.d.ts`)               |
+| `pnpm run typecheck`   | `tsc --noEmit` over sources, tests and scripts |
+| `pnpm test`            | vitest                                         |
+| `pnpm run sync-schema` | see above                                      |
+| `pnpm run ci`          | typecheck, test, build                         |
 
 Releases: pushing a `v<version>` tag publishes to npm (`.github/workflows/release.yml`, needs the `NPM_TOKEN` secret).
 

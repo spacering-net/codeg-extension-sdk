@@ -1,6 +1,6 @@
 import type { CallOptions } from "./call-options.js"
 import type { Disposable } from "./disposable.js"
-import type { HostApi, SettingsApi } from "./generated/host-api.js"
+import type { HostApi, NotifyApi, SettingsApi } from "./generated/host-api.js"
 import type {
   EventMap,
   HookMap,
@@ -27,7 +27,7 @@ import type {
   SettingsValues,
   StatusBarItemUpdate,
 } from "./generated/types.js"
-import { notImplemented } from "./internal/not-implemented.js"
+import { currentInitializeParams, runOverStdio } from "./internal/runtime.js"
 
 // ---------------------------------------------------------------------------
 // Handlers and their contexts
@@ -237,6 +237,17 @@ export interface Logger {
   trace(message: string, data?: unknown): void
 }
 
+/**
+ * `codeg.notify`: the generated `notify/*` methods, and callable to send a
+ * host notification by name.
+ */
+export interface NotifyNamespace extends NotifyApi {
+  <M extends HostNotificationName>(
+    method: M,
+    params: HostMethods[M]["params"]
+  ): void
+}
+
 /** Which extension and activation this process runs. */
 export type ExtensionInfo = Readonly<InitializeExtension>
 
@@ -283,11 +294,11 @@ export interface Codeg extends HostApi {
     params: HostMethods[M]["params"],
     options?: CallOptions
   ): Promise<HostMethods[M]["result"]>
-  /** Sends a host notification by name. */
-  notify<M extends HostNotificationName>(
-    method: M,
-    params: HostMethods[M]["params"]
-  ): void
+  /**
+   * The `notify/*` host methods (`codeg.notify.toast(…)`); also callable to
+   * send any host notification by name (`codeg.notify("ui/navBadge", …)`).
+   */
+  readonly notify: NotifyNamespace
 }
 
 // ---------------------------------------------------------------------------
@@ -301,6 +312,13 @@ export interface ExtensionDefinition {
    * here (also asynchronously, before the returned promise settles): when it
    * returns, the SDK tells Codeg what the process handles. Must finish within
    * the 10 s handshake. Not called in `migrate` mode.
+   *
+   * Codeg serves host requests only once the handshake is complete: a host
+   * request made while `activate` runs is sent then, so start such work
+   * without awaiting it here (awaiting it would stall the handshake; after
+   * 5 s such requests fail with `invalid_state`). `log` lines are sent once
+   * the handshake completes; `statusBar.set` and `nav.setBadge` go out with
+   * the handshake as initial values.
    */
   activate(codeg: Codeg): void | Promise<void>
   /**
@@ -366,8 +384,30 @@ export const EXTENSION_DATA_DIR_ENV = "CODEG_EXTENSION_DATA_DIR"
  * (tests, bundling) it only returns the extension.
  */
 export function defineExtension(definition: ExtensionDefinition): Extension {
-  // NOT_IMPLEMENTED(SDK)
-  throw notImplemented("SDK", definition)
+  const extension: Extension = {
+    definition,
+    run: (options?: RunOptions) => runOverStdio(definition, options),
+  }
+  if (!startedOnStdio && runsAsExtensionProcess()) {
+    startedOnStdio = true
+    extension.run().catch((error: unknown) => {
+      console.error(error)
+      process.exit(1)
+    })
+  }
+  return extension
+}
+
+/** Whether one extension already runs on this process's stdin and stdout. */
+let startedOnStdio = false
+
+/** Whether Codeg started this process as an extension (`CODEG_EXTENSION_ID`). */
+function runsAsExtensionProcess(): boolean {
+  if (typeof process === "undefined" || typeof process.env !== "object") {
+    return false
+  }
+  const id = process.env[EXTENSION_ID_ENV]
+  return id !== undefined && id !== ""
 }
 
 /**
@@ -375,6 +415,5 @@ export function defineExtension(definition: ExtensionDefinition): Extension {
  * needs them outside `activate`; `undefined` before the handshake.
  */
 export function initializeParams(): Readonly<InitializeParams> | undefined {
-  // NOT_IMPLEMENTED(SDK)
-  throw notImplemented("SDK")
+  return currentInitializeParams()
 }

@@ -29,6 +29,7 @@ export type {
   LineTransport,
   Logger,
   NavNamespace,
+  NotifyNamespace,
   PanelRequestContext,
   PanelRequestHandler,
   PanelRequestHandlers,

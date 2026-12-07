@@ -31,6 +31,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -43,10 +44,9 @@ import { compile } from "json-schema-to-typescript"
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 type JsonObject = { [key: string]: Json }
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+/** This package's root: where `schema/` and `src/generated/` are written. */
+const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const SCHEMA_DIR = "src-tauri/crates/codeg-extension/schema"
-const OUT_SCHEMA = join(ROOT, "schema")
-const OUT_GENERATED = join(ROOT, "src", "generated")
 /** The schemas the TypeScript is generated from (frontend.schema.json is copied, not used). */
 const TYPE_SOURCES = [
   "manifest.schema.json",
@@ -69,6 +69,26 @@ interface Args {
   check: boolean
 }
 
+/** What {@link syncSchema} works on. */
+export interface SyncSchemaOptions {
+  /** The codeg checkout to read from (only its git objects are read). */
+  repo: string
+  /** The tag or commit. */
+  ref: string
+  /** Only compare; write nothing. */
+  check?: boolean
+  /** Where `schema/` and `src/generated/` are; defaults to this package. */
+  root?: string
+}
+
+/** A failure that ends the CLI with exit code 2 (bad arguments, no such commit). */
+export class SyncSchemaError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "SyncSchemaError"
+  }
+}
+
 function parseArgs(argv: string[]): Args {
   let repo = process.env.CODEG_REPO ?? ""
   let ref = ""
@@ -89,8 +109,7 @@ function parseArgs(argv: string[]): Args {
 }
 
 function fail(message: string): never {
-  console.error(`sync-schema: ${message}`)
-  process.exit(2)
+  throw new SyncSchemaError(message)
 }
 
 function git(repo: string, args: string[]): Buffer {
@@ -619,8 +638,21 @@ function listFiles(dir: string, base = dir): string[] {
   return out.sort()
 }
 
-async function main(): Promise<void> {
-  const args = parseArgs(process.argv.slice(2))
+/**
+ * Syncs (or, with `check`, compares) the schema files and the generated
+ * TypeScript. Resolves with the exit code: 0 in sync / written, 1 when
+ * `check` found differences. Throws {@link SyncSchemaError} for bad input
+ * (exit code 2), and any other error for a failed generation.
+ */
+export async function syncSchema(options: SyncSchemaOptions): Promise<number> {
+  const args: Args = {
+    repo: resolve(options.repo),
+    ref: options.ref,
+    check: options.check ?? false,
+  }
+  const ROOT = resolve(options.root ?? PACKAGE_ROOT)
+  const OUT_SCHEMA = join(ROOT, "schema")
+  const OUT_GENERATED = join(ROOT, "src", "generated")
   let commit: string
   try {
     commit = git(args.repo, ["rev-parse", "--verify", `${args.ref}^{commit}`])
@@ -713,12 +745,12 @@ async function main(): Promise<void> {
         `sync-schema --check: out of date with codeg ${commit.slice(0, 12)}:`
       )
       for (const rel of differs) console.error(`  ${rel}`)
-      process.exit(1)
+      return 1
     }
     console.log(
       `sync-schema --check: in sync with codeg ${commit.slice(0, 12)} (${outputs.size} files)`
     )
-    return
+    return 0
   }
 
   for (const path of stale) rmSync(path)
@@ -729,9 +761,39 @@ async function main(): Promise<void> {
   console.log(
     `sync-schema: synced ${listing.length} schema files and generated src/generated/ from codeg ${commit.slice(0, 12)}`
   )
+  return 0
 }
 
-main().catch((error: unknown) => {
-  console.error(error instanceof Error ? (error.stack ?? error.message) : error)
-  process.exit(1)
-})
+/** The command line: `sync-schema --repo <codeg> --ref <commit> [--check]`. */
+async function main(): Promise<void> {
+  let code: number
+  try {
+    code = await syncSchema(parseArgs(process.argv.slice(2)))
+  } catch (error) {
+    if (error instanceof SyncSchemaError) {
+      console.error(`sync-schema: ${error.message}`)
+      process.exit(2)
+    }
+    console.error(
+      error instanceof Error ? (error.stack ?? error.message) : error
+    )
+    process.exit(1)
+  }
+  process.exit(code)
+}
+
+/** Whether this module is the script being run (not imported by a test). */
+function isEntryPoint(): boolean {
+  const entry = process.argv[1]
+  if (entry === undefined) return false
+  try {
+    return (
+      realpathSync(resolve(entry)) ===
+      realpathSync(fileURLToPath(import.meta.url))
+    )
+  } catch {
+    return false
+  }
+}
+
+if (isEntryPoint()) void main()
