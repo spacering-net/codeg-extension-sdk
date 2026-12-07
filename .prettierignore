@@ -1,0 +1,4 @@
+dist
+schema
+src/generated
+pnpm-lock.yaml

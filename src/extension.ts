@@ -1,0 +1,380 @@
+import type { CallOptions } from "./call-options.js"
+import type { Disposable } from "./disposable.js"
+import type { HostApi, SettingsApi } from "./generated/host-api.js"
+import type {
+  EventMap,
+  HookMap,
+  HostMethodName,
+  HostMethods,
+  HostNotificationName,
+  HostRequestName,
+} from "./generated/meta.js"
+import type {
+  ApiVersion,
+  Capability,
+  EventName,
+  HookEvent,
+  InitializeExtension,
+  InitializeParams,
+  LogParams,
+  NavBadgeTone,
+  PanelContext,
+  PanelPost,
+  PlatformKey,
+  RunMode,
+  SettingsMigrateParams,
+  SettingsMigrateResult,
+  SettingsValues,
+  StatusBarItemUpdate,
+} from "./generated/types.js"
+import { notImplemented } from "./internal/not-implemented.js"
+
+// ---------------------------------------------------------------------------
+// Handlers and their contexts
+// ---------------------------------------------------------------------------
+
+/** What every handler is told about the request it handles. */
+export interface RequestContext {
+  /**
+   * Aborted when Codeg gives up on the request (`$/cancelRequest`: its
+   * timeout passed, the user cancelled, the extension is being stopped).
+   * Pass it on to long work; the answer is ignored once it is aborted.
+   */
+  readonly signal: AbortSignal
+}
+
+/** What a hook handler is told besides the hook's input. */
+export interface HookContext extends RequestContext {
+  /** Which hook runs. */
+  readonly event: HookEvent
+}
+
+/**
+ * Handles one hook. Return the hook's output; returning nothing (or `null`,
+ * or `{}`) changes nothing. Throwing counts as an error and is handled by the
+ * manifest's `onError` for this hook.
+ *
+ * While a hook runs, only read-only host methods, `log`, `notify/*`,
+ * `storage/*`, `settings/get` and `secrets/*` may be called; anything else
+ * fails with `invalid_state` (return first, then call).
+ */
+export type HookHandler<E extends HookEvent> = (
+  input: HookMap[E]["input"],
+  context: HookContext
+) =>
+  | HookMap[E]["output"]
+  | null
+  | undefined
+  | void
+  | Promise<HookMap[E]["output"] | null | undefined | void>
+
+/** Handles one event. Events are delivered best-effort and never replayed. */
+export type EventHandler<E extends EventName> = (
+  payload: EventMap[E],
+  event: E
+) => void | Promise<void>
+
+/** What a command handler is told besides the command's arguments. */
+export interface CommandContext extends RequestContext {
+  /** The command's `id` in the manifest. */
+  readonly command: string
+}
+
+/**
+ * Handles one command (from the command palette, its keybinding, a status
+ * bar item or `codeg-cli extension …`). The result goes back to the caller as
+ * is; the palette ignores it.
+ */
+export type CommandHandler = (
+  args: unknown,
+  context: CommandContext
+) => unknown | Promise<unknown>
+
+/** What a panel request handler is told besides the request's input. */
+export interface PanelRequestContext extends RequestContext {
+  /** The panel's `id` in the manifest. */
+  readonly panel: string
+  /** The request's name. */
+  readonly name: string
+  /** Where the panel is shown. */
+  readonly where: PanelContext
+}
+
+/**
+ * Handles one named request of a panel: a declarative panel's
+ * `codeg.request` action or an iframe panel's `request(name, input)`. The
+ * result goes back to the panel as is.
+ */
+export type PanelRequestHandler = (
+  input: unknown,
+  context: PanelRequestContext
+) => unknown | Promise<unknown>
+
+/** Handlers for a panel's requests, by request name. */
+export type PanelRequestHandlers = Readonly<Record<string, PanelRequestHandler>>
+
+/** What a model tool handler is told besides the tool's input. */
+export interface ToolCallContext extends RequestContext {
+  /** The tool's `id` in the manifest. */
+  readonly tool: string
+  /** The calling agent's conversation, when known. */
+  readonly conversationId: string | undefined
+}
+
+/**
+ * Handles one model tool (`contributes.tools`). The input already matches
+ * the tool's declared input schema. A string result is given to the agent as
+ * text; an object result as its JSON text plus structured content.
+ */
+export type ToolHandler = (
+  input: unknown,
+  context: ToolCallContext
+) => unknown | Promise<unknown>
+
+/**
+ * Migrates settings written under an older settings version
+ * (`contributes.settings.migrate: true`). Runs in a process started only for
+ * this: the only host methods it may call are `log` and `settings/get`, and
+ * secret settings are neither given nor may be returned.
+ */
+export type SettingsMigrator = (
+  params: SettingsMigrateParams,
+  context: RequestContext
+) => SettingsMigrateResult["value"] | Promise<SettingsMigrateResult["value"]>
+
+// ---------------------------------------------------------------------------
+// The `codeg` object's own namespaces
+// ---------------------------------------------------------------------------
+
+/** `codeg.hooks` */
+export interface HooksNamespace {
+  /**
+   * Handles a hook. Register during `activate`: Codeg only runs the hooks
+   * the extension reported when activation finished, and only those its
+   * manifest declares (with the matching `hooks:*` capability). One handler
+   * per hook; registering again replaces it.
+   */
+  on<E extends HookEvent>(event: E, handler: HookHandler<E>): Disposable
+}
+
+/** `codeg.events` */
+export interface EventsNamespace {
+  /**
+   * Subscribes to an event. Register during `activate` (see
+   * {@link HooksNamespace.on}); the manifest must list the event and hold
+   * its `events:*` capability. Several handlers per event are allowed.
+   */
+  on<E extends EventName>(event: E, handler: EventHandler<E>): Disposable
+}
+
+/** `codeg.commands` */
+export interface CommandsNamespace {
+  /** Handles a command the manifest declares. Register during `activate`. */
+  register(id: string, handler: CommandHandler): Disposable
+}
+
+/** `codeg.panels` */
+export interface PanelsNamespace {
+  /**
+   * Handles one named request of a panel the manifest declares. Register
+   * during `activate`.
+   */
+  handle(panel: string, name: string, handler: PanelRequestHandler): Disposable
+  /** Handles several named requests of a panel at once. */
+  handle(panel: string, handlers: PanelRequestHandlers): Disposable
+  /**
+   * Replaces a declarative panel's spec and/or writes into its state
+   * (`ui/panelPost`). The spec, at most 256 KB, replaces the whole one; the
+   * state patch maps JSON Pointers to values.
+   */
+  post(panel: string, update: Omit<PanelPost, "panel">): void
+}
+
+/** `codeg.tools` */
+export interface ToolsNamespace {
+  /** Handles a model tool the manifest declares. Register during `activate`. */
+  handle(id: string, handler: ToolHandler): Disposable
+}
+
+/** `codeg.statusBar` */
+export interface StatusBarNamespace {
+  /**
+   * Sets one of the status bar items the manifest declares (`ui/statusBar`).
+   * Each call replaces the item's whole state. Called during `activate`, the
+   * value is sent with the handshake and shows right away.
+   */
+  set(id: string, item: Omit<StatusBarItemUpdate, "id">): void
+}
+
+/** `codeg.nav` */
+export interface NavNamespace {
+  /**
+   * Sets the count badge of the sidebar row of the panel that declares
+   * `nav: {badge: true}` (`ui/navBadge`). `0` hides it. Called during
+   * `activate`, the value is sent with the handshake.
+   */
+  setBadge(panel: string, count: number, tone?: NavBadgeTone): void
+}
+
+/** `codeg.settings`: the generated `settings/*` methods plus change events. */
+export interface SettingsNamespace extends SettingsApi {
+  /** The settings as they were when the process started (`initialize`). */
+  readonly initial: Readonly<Record<string, unknown>>
+  /** Called with the new values when the user changes the settings. */
+  onDidChange(listener: (values: SettingsValues) => void): Disposable
+}
+
+/**
+ * `codeg.log`: writes to the extension's log, which Codeg keeps (500 lines)
+ * and also writes to its own log. Callable with `LogParams`, or by level.
+ */
+export interface Logger {
+  (params: LogParams): void
+  error(message: string, data?: unknown): void
+  warn(message: string, data?: unknown): void
+  info(message: string, data?: unknown): void
+  debug(message: string, data?: unknown): void
+  trace(message: string, data?: unknown): void
+}
+
+/** Which extension and activation this process runs. */
+export type ExtensionInfo = Readonly<InitializeExtension>
+
+/**
+ * The object `activate` receives: the host API by namespace
+ * (`codeg.conversations.sendPrompt(…)`, generated from Codeg's method table)
+ * and the registration helpers.
+ */
+export interface Codeg extends HostApi {
+  /** The extension, its instance (`dev:` for a linked folder) and activation. */
+  readonly extension: ExtensionInfo
+  /** The host API version Codeg speaks. */
+  readonly api: ApiVersion
+  /** Codeg's version. */
+  readonly codegVersion: string
+  /** Codeg's interface language, e.g. `zh-CN`. */
+  readonly locale: string
+  /** The platform Codeg's backend runs on. */
+  readonly platform: PlatformKey
+  /** `normal`, or `migrate` when started only to migrate settings. */
+  readonly mode: RunMode
+  /** The capabilities the user granted. */
+  readonly grantedCapabilities: readonly Capability[]
+
+  readonly hooks: HooksNamespace
+  readonly events: EventsNamespace
+  readonly commands: CommandsNamespace
+  readonly panels: PanelsNamespace
+  readonly tools: ToolsNamespace
+  readonly statusBar: StatusBarNamespace
+  readonly nav: NavNamespace
+  readonly settings: SettingsNamespace
+  readonly log: Logger
+
+  /**
+   * Whether Codeg offers this host method: it is in Codeg's method table and
+   * Codeg's API minor version is at least the method's `since`. Does not
+   * check capabilities.
+   */
+  has(method: HostMethodName | (string & {})): boolean
+  /** Calls a host request by name (the namespaced methods call this). */
+  call<M extends HostRequestName>(
+    method: M,
+    params: HostMethods[M]["params"],
+    options?: CallOptions
+  ): Promise<HostMethods[M]["result"]>
+  /** Sends a host notification by name. */
+  notify<M extends HostNotificationName>(
+    method: M,
+    params: HostMethods[M]["params"]
+  ): void
+}
+
+// ---------------------------------------------------------------------------
+// Defining and running an extension
+// ---------------------------------------------------------------------------
+
+/** What an extension's entry module defines. */
+export interface ExtensionDefinition {
+  /**
+   * Called once per process, during the handshake. Register every handler
+   * here (also asynchronously, before the returned promise settles): when it
+   * returns, the SDK tells Codeg what the process handles. Must finish within
+   * the 10 s handshake. Not called in `migrate` mode.
+   */
+  activate(codeg: Codeg): void | Promise<void>
+  /**
+   * Called when Codeg stops the process (`shutdown`), with 2 s to clean up
+   * before the process group is ended.
+   */
+  deactivate?(): void | Promise<void>
+  /** Migrates settings; needed when the manifest says `settings.migrate: true`. */
+  migrateSettings?: SettingsMigrator
+}
+
+/** An extension, as `defineExtension` returns it: the entry module's default export. */
+export interface Extension {
+  /** The definition it was made from. */
+  readonly definition: ExtensionDefinition
+  /**
+   * Runs the extension over a transport (stdin/stdout by default); resolves
+   * when Codeg ends the process. `defineExtension` calls this by itself when
+   * the module runs as an extension process; tests use
+   * `@codeg/extension/testing` instead.
+   */
+  run(options?: RunOptions): Promise<void>
+}
+
+/** A JSON-RPC line transport: what {@link Extension.run} reads and writes. */
+export interface LineTransport {
+  /** Lines as they arrive (without the line break). */
+  readonly lines: AsyncIterable<string>
+  /** Writes one line (the SDK adds the line break). */
+  write(line: string): void | Promise<void>
+  /** Closes the transport. */
+  close(): void
+}
+
+/** Options of {@link Extension.run}. */
+export interface RunOptions {
+  /** The transport; defaults to the process's stdin and stdout. */
+  transport?: LineTransport
+  /** Called when a handler fails in a way that cannot be answered. */
+  onUnhandledError?: (error: unknown) => void
+}
+
+/** The environment variable Codeg sets on every extension process. */
+export const EXTENSION_ID_ENV = "CODEG_EXTENSION_ID"
+/** The environment variable with the extension's data directory. */
+export const EXTENSION_DATA_DIR_ENV = "CODEG_EXTENSION_DATA_DIR"
+
+/**
+ * Defines an extension. Use it as the entry module's default export:
+ *
+ * ```ts
+ * import { defineExtension } from "@codeg/extension"
+ *
+ * export default defineExtension({
+ *   activate(codeg) {
+ *     codeg.hooks.on("prompt.before", (input) => { … })
+ *   },
+ * })
+ * ```
+ *
+ * When the module runs as an extension process (Codeg set
+ * `CODEG_EXTENSION_ID`), it starts the stdio client on its own; anywhere else
+ * (tests, bundling) it only returns the extension.
+ */
+export function defineExtension(definition: ExtensionDefinition): Extension {
+  // NOT_IMPLEMENTED(SDK)
+  throw notImplemented("SDK", definition)
+}
+
+/**
+ * The `initialize` params an extension process received, for code that
+ * needs them outside `activate`; `undefined` before the handshake.
+ */
+export function initializeParams(): Readonly<InitializeParams> | undefined {
+  // NOT_IMPLEMENTED(SDK)
+  throw notImplemented("SDK")
+}
