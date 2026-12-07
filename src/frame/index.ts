@@ -369,25 +369,37 @@ export function connect(options?: ConnectOptions): Promise<FrameClient> {
 
     connection.onNotification("frame/ready", (raw) => {
       if (ready !== undefined) return
-      if (
-        !isObject(raw) ||
-        !isObject(raw.context) ||
-        !Array.isArray(raw.methods) ||
-        typeof raw.panel !== "string"
-      ) {
+      const malformed = (): void => {
         clearTimeout(timer)
-        connection.close()
         reject(
           new CodegError(ErrorCode.InvalidParams, "a malformed frame/ready")
         )
+        connection.close()
+      }
+      if (
+        !isObject(raw) ||
+        !isObject(raw.context) ||
+        !isObject(raw.context.theme) ||
+        !isObject(raw.context.theme.variables) ||
+        !Array.isArray(raw.methods) ||
+        typeof raw.panel !== "string"
+      ) {
+        malformed()
         return
       }
       const params = raw as unknown as FrameReadyParams
+      let client: FrameClient
+      try {
+        if (themeTarget !== undefined) applyTheme(params.context, themeTarget)
+        client = buildClient(params)
+      } catch {
+        malformed()
+        return
+      }
       ready = params
       context = params.context
       clearTimeout(timer)
-      if (themeTarget !== undefined) applyTheme(params.context, themeTarget)
-      resolve(buildClient(params))
+      resolve(client)
     })
 
     connection.onNotification("frame/context", (raw) => {

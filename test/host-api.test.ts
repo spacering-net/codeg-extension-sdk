@@ -228,6 +228,21 @@ describe("host api client", () => {
     // `initial` keeps the values the process started with.
     expect(codeg.settings.initial).toEqual({ team: "a" })
   })
+
+  it("logs an async settings.onDidChange listener's rejection", async () => {
+    const { codeg, started } = await load()
+    codeg.settings.onDidChange(async () => {
+      await Promise.resolve()
+      throw new Error("refresh broke")
+    })
+    started.host.notify("settings/changed", { values: { team: "b" } })
+    await started.flush()
+    await started.flush()
+    const errors = started.sent.filter(
+      (s) => s.method === "log" && JSON.stringify(s.params).includes("broke")
+    )
+    expect(errors).toHaveLength(1)
+  })
 })
 
 describe("events", () => {

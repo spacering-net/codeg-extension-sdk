@@ -5,7 +5,7 @@ import {
   defineExtension,
   ErrorCode,
   type Codeg,
-  type ExtensionDefinition,
+  type Extension,
   type HookEvent,
   type PromptBeforeInput,
 } from "../src/index.js"
@@ -47,11 +47,11 @@ const INPUTS: Record<HookEvent, unknown> = {
 
 /** Starts an extension and runs one hook in it; resolves with the answer. */
 async function runHook(
-  definition: ExtensionDefinition,
+  extension: Extension,
   event: HookEvent,
   answer?: (method: string, params: unknown) => unknown
 ) {
-  const started = start(definition, answer)
+  const started = start(extension, answer)
   // Codeg itself checks capabilities; the SDK does not.
   await started.handshake()
   const result = started.host.request("hook/run", {
@@ -77,6 +77,21 @@ describe("hooks: registration", () => {
       "prompt.before"
     )
     await expect(result).resolves.toEqual({ replace: "second" })
+  })
+
+  it("keeps a re-registration of the same function when the first is disposed", async () => {
+    const handler = () => ({ replace: "kept" })
+    const { result } = await runHook(
+      defineExtension({
+        activate(codeg) {
+          const first = codeg.hooks.on("prompt.before", handler)
+          codeg.hooks.on("prompt.before", handler)
+          first.dispose()
+        },
+      }),
+      "prompt.before"
+    )
+    await expect(result).resolves.toEqual({ replace: "kept" })
   })
 
   it("stops reporting a hook once its registration is disposed", async () => {
@@ -228,7 +243,7 @@ describe("hooks: results", () => {
             "permission.request",
             () =>
               ({
-                decision: "deny",
+                decision: "reject_once",
                 reason: "no",
                 replace: "nope",
               }) as never
@@ -237,22 +252,44 @@ describe("hooks: results", () => {
       }),
       "permission.request"
     )
-    // `deny` is not a decision (the ACP spelling is `reject_once`): dropped
-    // like the field `permission.request` does not take.
-    await expect(result).resolves.toEqual({ reason: "no" })
+    await expect(result).resolves.toEqual({
+      decision: "reject_once",
+      reason: "no",
+    })
     await started.flush()
     const logs = started.sent.filter((entry) => entry.method === "log")
     expect(logs).toHaveLength(1)
     expect(logs[0]?.params).toMatchObject({
       level: "warn",
-      data: {
-        hook: "permission.request",
-        dropped: ["decision (invalid)", "replace"],
-      },
+      data: { hook: "permission.request", dropped: ["replace"] },
     })
     expect(
       normalizeHookOutput("hostTool.before", { deny: {}, env: {} })
     ).toEqual({ output: { deny: {} }, dropped: ["env"] })
+  })
+
+  it("answers an error when a field the hook takes has the wrong shape", async () => {
+    // `deny` is not a decision (the ACP spelling is `reject_once`). Dropping
+    // it would turn a broken result into a valid one that later extensions
+    // could still allow; an error makes Codeg apply onError instead.
+    const { result } = await runHook(
+      defineExtension({
+        activate(codeg) {
+          codeg.hooks.on(
+            "permission.request",
+            () => ({ decision: "deny", reason: "no" }) as never
+          )
+        },
+      }),
+      "permission.request"
+    )
+    await expect(result).rejects.toMatchObject({
+      code: ErrorCode.InternalError,
+      data: { hook: "permission.request", invalid: ["decision"] },
+    })
+    expect(() =>
+      normalizeHookOutput("prompt.before", { deny: { reason: null } })
+    ).toThrow(CodegError)
   })
 
   it("answers an error when the handler returns something that is not an object", async () => {

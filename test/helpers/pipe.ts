@@ -7,7 +7,7 @@ import {
   type MemoryChannel,
 } from "../../src/internal/memory-channel.js"
 import { JsonRpcConnection } from "../../src/internal/rpc.js"
-import type { ExtensionDefinition } from "../../src/extension.js"
+import type { Extension } from "../../src/extension.js"
 import type {
   InitializeParams,
   InitializeResult,
@@ -122,11 +122,11 @@ export interface Started extends Pair {
 const NOTIFICATIONS = ["log", "ui/panelPost", "ui/statusBar", "ui/navBadge"]
 
 /**
- * Starts `definition` on a runtime. Host requests the extension makes are
- * answered by `answer` (default: `{}`).
+ * Starts `extension` (what `defineExtension` returns) on a runtime. Host
+ * requests the extension makes are answered by `answer` (default: `{}`).
  */
 export function start(
-  definition: ExtensionDefinition,
+  extension: Extension,
   answer: (method: string, params: unknown) => unknown = () => ({})
 ): Started {
   const pair = connectedPair()
@@ -155,7 +155,7 @@ export function start(
       return answer(method, params)
     })
   }
-  const runtime = createRuntime(definition, pair.ext, {
+  const runtime = createRuntime(extension.definition, pair.ext, {
     onUnhandledError: (error) => pair.protocolErrors.push(error),
   })
   return {

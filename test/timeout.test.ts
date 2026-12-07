@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { defineExtension, ErrorCode } from "../src/index.js"
-import { cancelledIds, connectedPair, start } from "./helpers/pipe.js"
+import {
+  cancelledIds,
+  connectedPair,
+  initParams,
+  start,
+} from "./helpers/pipe.js"
 
 describe("timeouts", () => {
   beforeEach(() => {
@@ -67,5 +72,54 @@ describe("timeouts", () => {
     await expect(run).resolves.toMatchObject({ code: ErrorCode.Timeout })
     await started.flush()
     expect(signal?.aborted).toBe(true)
+  })
+
+  it("fails host requests still waiting 5 s after activate started with invalid_state", async () => {
+    let failure: unknown
+    const started = start(
+      defineExtension({
+        async activate(codeg) {
+          // Busy for 4 s first: the cutoff counts from activate's start.
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 4000)
+          })
+          failure = await codeg.storage
+            .get({ key: "k" })
+            .catch((error: unknown) => error)
+        },
+      })
+    )
+    const answered = started.host.request("initialize", initParams())
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(failure).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(failure).toMatchObject({ code: ErrorCode.InvalidState })
+    await expect(answered).resolves.toEqual({ handlers: {} })
+    expect(started.requests).toEqual([])
+  })
+
+  it("applies a queued host request's timeout while it waits for the handshake", async () => {
+    let call: Promise<unknown> | undefined
+    const started = start(
+      defineExtension({
+        activate(codeg) {
+          call = codeg.storage
+            .get({ key: "k" }, { timeoutMs: 1000 })
+            .catch((error: unknown) => error)
+          return new Promise<void>((resolve) => {
+            setTimeout(resolve, 3000)
+          })
+        },
+      })
+    )
+    const answered = started.host.request("initialize", initParams())
+    await vi.advanceTimersByTimeAsync(1000)
+    await expect(call).resolves.toMatchObject({ code: ErrorCode.Timeout })
+    await vi.advanceTimersByTimeAsync(2000)
+    await answered
+    started.host.notify("initialized", undefined)
+    await started.flush()
+    // It gave up before it was sent: nothing reaches Codeg.
+    expect(started.requests).toEqual([])
   })
 })

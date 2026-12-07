@@ -195,14 +195,19 @@ export class JsonRpcConnection {
           )
         }, timeoutMs)
       }
-      try {
-        this.write(message)
-      } catch (error) {
+      // A write that fails (now or later) fails the request: no answer
+      // can come for a request that never went out.
+      const failed = (error: unknown): void => {
         if (this.pending.get(key) === entry) {
           this.pending.delete(key)
           entry.cleanup()
           reject(error)
         }
+      }
+      try {
+        this.write(message, failed)
+      } catch (error) {
+        failed(error)
       }
     })
   }
@@ -269,11 +274,17 @@ export class JsonRpcConnection {
 
   // -------------------------------------------------------------------------
 
-  /** Checks the size and hands the message to the channel. */
-  private write(message: Message): void {
+  /**
+   * Checks the size and hands the message to the channel. A channel that
+   * fails the write later is reported, and told to `onFailure` when given.
+   */
+  private write(message: Message, onFailure?: (error: unknown) => void): void {
     checkMessageSize(message, this.maxMessageBytes)
     const sent = this.channel.send(message)
-    Promise.resolve(sent).catch((error: unknown) => this.onProtocolError(error))
+    Promise.resolve(sent).catch((error: unknown) => {
+      this.onProtocolError(error)
+      onFailure?.(error)
+    })
   }
 
   private receive(raw: unknown): void {

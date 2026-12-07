@@ -60,6 +60,9 @@ While a hook runs, only read-only methods, `log`, `notify/*`, `ui/*`,
 with `invalid_state`. Return the hook's result first, then call.
 `permission.request` decisions use the Agent Client Protocol's spelling:
 `allow_once`, `allow_always`, `reject_once`, `reject_always` (or `ask`).
+Fields a hook does not take are dropped (and logged); a field it takes with
+the wrong shape (such as `decision: "deny"`) makes the hook fail, and Codeg
+applies the hook's `onError`.
 
 Every host method takes its params object and an optional
 `{ signal, timeoutMs }`; aborting sends `$/cancelRequest`. Failures reject

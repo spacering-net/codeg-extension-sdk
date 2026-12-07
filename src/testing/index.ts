@@ -520,11 +520,18 @@ export function createTestHost(options?: TestHostOptions): TestHost {
     async unload(): Promise<void> {
       if (runtime === undefined || host.closed) return
       const running = runtime
-      await host.request("shutdown", {}, requestOptions("shutdown"))
-      host.notify("exit", undefined)
-      await hostEnd.flushed()
-      await running.done
-      host.close()
+      try {
+        await host.request("shutdown", {}, requestOptions("shutdown"))
+      } finally {
+        // Like Codeg: the process is ended whether or not shutdown worked
+        // (a failing or slow deactivate still rejects here).
+        if (!host.closed) {
+          host.notify("exit", undefined)
+          await hostEnd.flushed()
+          await running.done
+          host.close()
+        }
+      }
     },
 
     get initializeResult(): InitializeResult | undefined {

@@ -41,7 +41,7 @@ import type {
   StatusBarItemUpdate,
 } from "../generated/types.js"
 import { inHookScope, runInHookScope } from "./hook-scope.js"
-import { JsonRpcConnection } from "./rpc.js"
+import { abortReason, JsonRpcConnection } from "./rpc.js"
 import { lineChannel, stdioTransport } from "./stdio.js"
 
 /**
@@ -120,15 +120,32 @@ function deferred(): Deferred {
   }
 }
 
-/** Registers `value` under `key`; disposing removes it unless replaced since. */
+/** Per registry map: the token of the registration that holds each key. */
+const registrationTokens = new WeakMap<object, Map<unknown, object>>()
+
+/**
+ * Registers `value` under `key`; disposing removes it unless it was replaced
+ * since (by another registration, even of the same function).
+ */
 function register<K, V>(map: Map<K, V>, key: K, value: V): Disposable {
+  let tokens = registrationTokens.get(map)
+  if (tokens === undefined) {
+    tokens = new Map()
+    registrationTokens.set(map, tokens)
+  }
+  const owners = tokens
+  const token = {}
   map.set(key, value)
+  owners.set(key, token)
   let disposed = false
   return {
     dispose(): void {
       if (disposed) return
       disposed = true
-      if (map.get(key) === value) map.delete(key)
+      if (owners.get(key) === token) {
+        owners.delete(key)
+        map.delete(key)
+      }
     },
   }
 }
@@ -237,19 +254,17 @@ export function createRuntime(
     }
     const refused = refusal(spec)
     if (refused !== undefined) return Promise.reject(refused)
-    const send = (): Promise<unknown> =>
-      connection.request(method, callParams ?? {}, callOptions)
     switch (phase) {
       case "new":
       case "activating":
+      case "answered":
         // Sent once the handshake completes (Codeg serves host calls only
         // then); awaiting it inside activate would stall the handshake.
-        return waitFromActivate().then(send)
-      case "answered":
-        // `initialize` was answered; `initialized` is on its way.
-        return ready.promise.then(send)
+        return waitForHandshake(method, callOptions).then((sendOptions) =>
+          connection.request(method, callParams ?? {}, sendOptions)
+        )
       case "ready":
-        return send()
+        return connection.request(method, callParams ?? {}, callOptions)
       case "stopped":
         return Promise.reject(
           new CodegError(ErrorCode.Unavailable, "the extension is stopping")
@@ -257,35 +272,111 @@ export function createRuntime(
     }
   }
 
-  let activateWait: Deferred | undefined
+  /** A host request waiting for the handshake to complete. */
+  interface Waiting {
+    release(): void
+    fail(error: unknown): void
+  }
+  /** Host requests made before `initialized`, in the order they were made. */
+  const waiting = new Set<Waiting>()
+  ready.promise.then(
+    () => {
+      for (const entry of [...waiting]) entry.release()
+    },
+    (error: unknown) => {
+      for (const entry of [...waiting]) entry.fail(error)
+    }
+  )
+  /** When `activate` started (the D85 cutoff counts from here). */
+  let activateStartedAt = 0
   let stallTimer: ReturnType<typeof setTimeout> | undefined
+  /** Whether the cutoff passed while `activate` still ran. */
+  let stalled = false
+
+  const stallError = (): CodegError =>
+    new CodegError(
+      ErrorCode.InvalidState,
+      `activate has run for ${ACTIVATE_STALL_MS} ms with host requests waiting: Codeg serves host requests once the handshake is complete, so do not await them in activate`
+    )
+
   /**
-   * What a host request made while `activate` runs waits for: the end of
-   * the handshake. If `activate` is still running after
-   * {@link ACTIVATE_STALL_MS} with such requests waiting, it is most likely
-   * awaiting one of them; they fail then, so that `activate` fails with a
-   * clear error rather than running into the handshake timeout.
+   * If `activate` is still running {@link ACTIVATE_STALL_MS} after it
+   * started and host requests are waiting, it is most likely awaiting one
+   * of them; they fail then (and so do later ones made while it runs), so
+   * that `activate` fails with a clear error rather than running into the
+   * handshake timeout.
    */
-  const waitFromActivate = (): Promise<void> => {
-    if (activateWait === undefined) {
-      const wait = deferred()
-      activateWait = wait
-      ready.promise.then(
-        () => wait.resolve(),
-        (error: unknown) => wait.reject(error)
-      )
-      stallTimer = setTimeout(() => {
-        if (phase === "activating") {
-          wait.reject(
+  const armStallTimer = (): void => {
+    if (stallTimer !== undefined || phase !== "activating") return
+    const left = activateStartedAt + ACTIVATE_STALL_MS - Date.now()
+    stallTimer = setTimeout(
+      () => {
+        if (phase !== "activating") return
+        stalled = true
+        const error = stallError()
+        for (const entry of [...waiting]) entry.fail(error)
+      },
+      Math.max(0, left)
+    )
+  }
+
+  /**
+   * Waits for `initialized`, honouring the call's signal and timeout while
+   * it waits; resolves with the options to send the request with (the
+   * timeout reduced by the time spent waiting).
+   */
+  const waitForHandshake = (
+    method: string,
+    callOptions: CallOptions | undefined
+  ): Promise<CallOptions | undefined> => {
+    if (phase === "activating" && stalled) {
+      return Promise.reject(stallError())
+    }
+    const signal = callOptions?.signal
+    if (signal?.aborted) return Promise.reject(abortReason(signal))
+    const timeoutMs = callOptions?.timeoutMs
+    const queuedAt = Date.now()
+    return new Promise<CallOptions | undefined>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const settle = (): void => {
+        waiting.delete(entry)
+        if (timer !== undefined) clearTimeout(timer)
+        signal?.removeEventListener("abort", onAbort)
+      }
+      const entry: Waiting = {
+        release(): void {
+          settle()
+          resolve(
+            timeoutMs === undefined
+              ? callOptions
+              : {
+                  ...callOptions,
+                  timeoutMs: Math.max(0, timeoutMs - (Date.now() - queuedAt)),
+                }
+          )
+        },
+        fail(error: unknown): void {
+          settle()
+          reject(error)
+        },
+      }
+      const onAbort = (): void => {
+        if (signal !== undefined) entry.fail(abortReason(signal))
+      }
+      waiting.add(entry)
+      signal?.addEventListener("abort", onAbort, { once: true })
+      if (timeoutMs !== undefined) {
+        timer = setTimeout(() => {
+          entry.fail(
             new CodegError(
-              ErrorCode.InvalidState,
-              `activate has run for ${ACTIVATE_STALL_MS} ms with host requests waiting: Codeg serves host requests once the handshake is complete, so do not await them in activate`
+              ErrorCode.Timeout,
+              `\`${method}\` got no answer within ${timeoutMs} ms`
             )
           )
-        }
-      }, ACTIVATE_STALL_MS)
-    }
-    return activateWait.promise
+        }, timeoutMs)
+      }
+      armStallTimer()
+    })
   }
 
   const hostNotify = (method: string, notifyParams: unknown): void => {
@@ -597,6 +688,7 @@ export function createRuntime(
       return { handlers: {} }
     }
     phase = "activating"
+    activateStartedAt = Date.now()
     try {
       await definition.activate(built)
     } catch (error) {
@@ -882,14 +974,19 @@ export function createRuntime(
       return
     }
     const values: SettingsValues = { values: raw.values }
+    const failed = (error: unknown): void => {
+      sdkLog(
+        "error",
+        `a settings.onDidChange listener failed: ${errorMessage(error)}`
+      )
+    }
     for (const { listener } of [...settingsListeners]) {
       try {
-        listener(values)
+        // An async listener's rejection is reported, not left unhandled.
+        const returned: unknown = listener(values)
+        if (returned instanceof Promise) returned.catch(failed)
       } catch (error) {
-        sdkLog(
-          "error",
-          `a settings.onDidChange listener failed: ${errorMessage(error)}`
-        )
+        failed(error)
       }
     }
   })
@@ -957,12 +1054,11 @@ const isStringArray: FieldCheck = (value) =>
 const isStringMap: FieldCheck = (value) =>
   isObject(value) &&
   Object.values(value).every((entry) => typeof entry === "string")
+/** `Deny.reason` is a string (Codeg reads a missing one as empty). */
 const isDeny: FieldCheck = (value) =>
   value === null ||
   (isObject(value) &&
-    (value.reason === undefined ||
-      value.reason === null ||
-      typeof value.reason === "string"))
+    (value.reason === undefined || typeof value.reason === "string"))
 const isMcpList: FieldCheck = (value) =>
   Array.isArray(value) &&
   value.every(
@@ -1023,14 +1119,17 @@ const HOOK_OUTPUT_FIELDS: Readonly<
 
 /**
  * Checks a hook handler's result against the hook's output shape: drops
- * fields the hook does not take, and reports a result that is not an object
- * (the host would count it as an invalid result).
+ * fields the hook does not take, and fails a result Codeg would count as
+ * invalid.
  *
  * `undefined` and `null` become `null` (no change). A field outside the
- * hook's whitelist, or one whose value has the wrong shape, is dropped and
- * named in `dropped` (`"extra"`, `"decision (invalid)"`). A result that is
- * not an object throws a {@link CodegError} (`internal_error`), which the
- * runtime answers as an error.
+ * hook's whitelist is dropped and named in `dropped`. A result that is not
+ * an object, or a field the hook takes whose value has the wrong shape
+ * (`decision: "deny"`), throws a {@link CodegError} (`internal_error`),
+ * which the runtime answers as an error: Codeg then applies the hook's
+ * `onError`, and an approval chain that saw it can no longer allow (plan
+ * §7.4). Silently dropping such a field would turn a broken result into a
+ * valid one.
  */
 export function normalizeHookOutput(
   event: string,
@@ -1054,16 +1153,24 @@ export function normalizeHookOutput(
   }
   const kept: Record<string, unknown> = {}
   const dropped: string[] = []
+  const invalid: string[] = []
   for (const [key, value] of Object.entries(output)) {
     if (value === undefined) continue
     const check = Object.hasOwn(fields, key) ? fields[key] : undefined
     if (check === undefined) {
       dropped.push(key)
     } else if (!check(value)) {
-      dropped.push(`${key} (invalid)`)
+      invalid.push(key)
     } else {
       kept[key] = value
     }
+  }
+  if (invalid.length > 0) {
+    throw new CodegError(
+      ErrorCode.InternalError,
+      `the \`${event}\` handler returned an invalid ${invalid.join(", ")}`,
+      { hook: event, invalid }
+    )
   }
   return { output: kept, dropped }
 }
