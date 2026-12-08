@@ -292,9 +292,7 @@ describe("frame bridge", () => {
     )
   })
 
-  it("autoResize follows the body both ways, rechecks a quick shrink, and stops a resize loop", async () => {
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] })
-    vi.setSystemTime(1_000_000)
+  it("autoResize follows the body both ways and holds only a scrollbar's echo", async () => {
     const callbacks: ResizeObserverCallback[] = []
     const observed: unknown[] = []
     let disconnected = 0
@@ -320,12 +318,14 @@ describe("frame bridge", () => {
       }
     }
 
-    // A document whose body ends at `bottom` with an 8 px bottom margin;
-    // its root element is as tall as the iframe (320 px) and never shorter.
+    // A document whose body ends at `bottom` with an 8 px bottom margin and
+    // is `width` wide; its root element is as tall as the iframe (320 px)
+    // and never shorter.
     const { doc } = fakeDocument(sampleText("frame-bootstrap.json"))
     let bottom = 120
+    let width = 300
     const body = {
-      getBoundingClientRect: () => ({ bottom, height: bottom - 8 }),
+      getBoundingClientRect: () => ({ bottom, height: bottom - 8, width }),
       scrollHeight: 0,
     }
     Object.assign(doc, {
@@ -368,40 +368,47 @@ describe("frame bridge", () => {
     fire()
     expect(await heights(2)).toEqual([128, 48])
 
-    // A short loading state: taller, then straight back within half a
-    // second. The shrink is held (the marker shows nothing came between)…
+    // A loading state, twice in a row: taller, then back. The width did not
+    // change, so every shrink is taken.
+    for (let round = 0; round < 2; round += 1) {
+      bottom = 60
+      fire()
+      bottom = 40
+      fire()
+    }
+    expect(await heights(6)).toEqual([128, 48, 68, 48, 68, 48])
+
+    // Taller with a scrollbar (narrower); the frame grows, the scrollbar
+    // goes, the content is wider and back to the height before: that
+    // shrink is the frame's own echo and is held (the marker shows nothing
+    // came between).
     bottom = 60
+    width = 285
     fire()
-    vi.advanceTimersByTime(100)
     bottom = 40
+    width = 300
     fire()
     client.requestResize(999)
-    expect(await heights(4)).toEqual([128, 48, 68, 999])
-    // …and taken when the half second is over, with no observer callback.
-    vi.advanceTimersByTime(400)
-    expect(await heights(5)).toEqual([128, 48, 68, 999, 48])
+    expect(await heights(8)).toEqual([128, 48, 68, 48, 68, 48, 68, 999])
 
-    // Right after, the same two heights flip again (the frame and its
-    // content resizing each other): the larger one stays, for good.
-    bottom = 60
+    // The content changes again: followed as usual.
+    bottom = 30
     fire()
-    bottom = 40
-    fire()
-    vi.advanceTimersByTime(5_000)
-    client.requestResize(777)
-    expect(await heights(7)).toEqual([128, 48, 68, 999, 48, 68, 777])
+    expect(await heights(9)).toEqual([128, 48, 68, 48, 68, 48, 68, 999, 38])
 
     resize.dispose()
     expect(disconnected).toBe(1)
 
     // A given element is followed by its own height.
     const element = {
-      getBoundingClientRect: () => ({ bottom: 0, height: 30 }),
+      getBoundingClientRect: () => ({ bottom: 0, height: 30, width: 100 }),
       scrollHeight: 50,
     } as unknown as Element
     client.autoResize(element)
     expect(observed.at(-1)).toBe(element)
-    expect(await heights(8)).toEqual([128, 48, 68, 999, 48, 68, 777, 50])
+    expect(await heights(10)).toEqual([
+      128, 48, 68, 48, 68, 48, 68, 999, 38, 50,
+    ])
   })
 
   it("applyTheme sets the CSS variables and the dark class", () => {
