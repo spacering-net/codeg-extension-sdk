@@ -129,7 +129,9 @@ codeg.autoResize()
 `autoResize()` follows the height of the page's `<body>`, growing and
 shrinking with it, so keep the body at its natural height (no
 `height: 100%` or `vh` sizes on it); pass an element to follow that one
-instead.
+instead. While it follows, the page's root element reserves the room of a
+vertical scrollbar (`scrollbar-gutter: stable`), so a scrollbar coming or
+going does not change the height it asks for.
 
 ## Mount points
 

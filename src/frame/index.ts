@@ -108,12 +108,12 @@ export interface FrameClient {
    * `<body>` (its bottom edge plus its bottom margin), which, unlike the
    * root element, does not stretch to the iframe: keep it at its natural
    * height (no `height: 100%` or `vh` sizes on it). Given an element, its
-   * own height is followed. One shrink is held: straight back to the height
-   * before the last growth, measured just after the document's vertical
-   * scrollbar went away while the frame is as tall as last asked — the
-   * frame's own growth removed it and the wider content got shorter, and taking that shrink would bring the scrollbar
-   * back and the growth with it, over and over. The larger height stays
-   * then (until the content changes again).
+   * own height is followed. While it follows, the document's root reserves
+   * the room of a vertical scrollbar (`scrollbar-gutter: stable`), so a
+   * scrollbar coming or going does not reflow the content and change the
+   * height it asks for. Where that is not supported, a height that keeps
+   * flipping between the same two values (three flips within 250 ms) stays
+   * at the larger one until the content asks for a third.
    */
   autoResize(element?: Element): Disposable
   /** Closes the port. */
@@ -371,22 +371,20 @@ export function connect(options?: ConnectOptions): Promise<FrameClient> {
           followsBody ? documentHeight(target, doc) : elementHeight(target)
         const damper = createResizeDamper()
         const measure = (): void => {
-          const next = damper.next(
-            height(),
-            scrollbarGutter(doc),
-            doc?.defaultView?.innerHeight ?? 0
-          )
+          const next = damper.next(height(), Date.now())
           if (next !== null) requestResize(next)
         }
+        const restoreGutter = reserveScrollbarGutter(doc)
         measure()
         if (typeof ResizeObserver === "undefined") {
-          return { dispose: () => undefined }
+          return { dispose: restoreGutter }
         }
         const observer = new ResizeObserver(measure)
         observer.observe(target)
         return {
           dispose(): void {
             observer.disconnect()
+            restoreGutter()
           },
         }
       },
@@ -498,54 +496,69 @@ function elementHeight(element: Element): number {
 }
 
 /**
- * The width the document's vertical scrollbar takes from its window (0
- * when there is none, or when scrollbars overlay the content).
+ * Makes the document's root reserve the room of a vertical scrollbar
+ * (`scrollbar-gutter: stable`) so that the scrollbar coming or going does
+ * not change the width the content lays out in; returns what puts the
+ * previous value back.
  */
-function scrollbarGutter(doc: Document | undefined): number {
-  const view = doc?.defaultView ?? undefined
-  const root = doc?.documentElement
-  if (view === undefined || root === undefined || root === null) return 0
-  const gutter = view.innerWidth - root.clientWidth
-  return Number.isFinite(gutter) && gutter > 0 ? gutter : 0
+function reserveScrollbarGutter(doc: Document | undefined): () => void {
+  const style = doc?.documentElement?.style
+  if (style === undefined || style === null) return () => undefined
+  const previous = style.getPropertyValue("scrollbar-gutter")
+  style.setProperty("scrollbar-gutter", "stable")
+  let restored = false
+  return () => {
+    if (restored) return
+    restored = true
+    if (previous === "") style.removeProperty("scrollbar-gutter")
+    else style.setProperty("scrollbar-gutter", previous)
+  }
 }
+
+/** Within this many milliseconds, flips between two heights count as a loop. */
+const FLIP_WINDOW_MS = 250
+/** This many flips between the same two heights within the window: a loop. */
+const FLIP_LIMIT = 3
 
 /**
  * Decides which measured heights {@link FrameClient.autoResize} asks for:
- * each new one (rounded up), except a repeat of the last, and except a
- * shrink straight back to the height before the last growth measured just
- * after the document's vertical scrollbar went away (`gutter` was above 0
- * at the previous measurement and is 0 now) while the frame is as tall as
- * that growth asked (`viewport`). That shrink is the frame's own resize at
- * work — growing took the scrollbar away, the content reflowed shorter —
- * and taking it would bring the scrollbar back and the growth with it,
- * over and over. Any other shrink is taken: content that shrank by itself
- * in a frame Codeg capped below the asked height (the collapse is what took
- * the scrollbar away), or with no scrollbar change at all (a loading state
- * that ended, whatever the content's own size did).
+ * each new one (rounded up) except a repeat of the last, and except while
+ * the heights loop. A loop is the same two heights flipping {@link
+ * FLIP_LIMIT} times within {@link FLIP_WINDOW_MS} (a frame whose layout
+ * depends on its own height, e.g. a scrollbar in an engine without
+ * `scrollbar-gutter`): from then on the larger one is asked for and the
+ * smaller one is ignored, until a third height comes.
  */
 function createResizeDamper(): {
-  next(height: number, gutter: number, viewport: number): number | null
+  next(height: number, now: number): number | null
 } {
   let last: number | undefined
-  let beforeLast: number | undefined
-  let lastGutter = 0
+  let other: number | undefined
+  let flips: number[] = []
+  let held = false
   return {
-    next(height: number, gutter: number, viewport: number): number | null {
+    next(height: number, now: number): number | null {
       if (!Number.isFinite(height)) return null
       const rounded = Math.max(0, Math.ceil(height))
-      const reflowed =
-        lastGutter > 0 && gutter === 0 && last !== undefined && viewport >= last
-      lastGutter = gutter
       if (rounded === last) return null
-      if (
-        reflowed &&
-        last !== undefined &&
-        rounded < last &&
-        rounded === beforeLast
-      ) {
-        return null
+      if (last !== undefined && rounded === other) {
+        // Back to the height before: one more flip between the same two.
+        if (held) return null
+        flips = flips.filter((at) => now - at < FLIP_WINDOW_MS)
+        flips.push(now)
+        if (flips.length >= FLIP_LIMIT) {
+          held = true
+          const larger = Math.max(rounded, last)
+          if (larger === last) return null
+          other = last
+          last = larger
+          return larger
+        }
+      } else {
+        flips = last === undefined ? [] : [now]
+        held = false
       }
-      beforeLast = last
+      other = last
       last = rounded
       return rounded
     },

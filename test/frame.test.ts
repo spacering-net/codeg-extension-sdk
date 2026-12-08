@@ -35,6 +35,9 @@ function fakeRoot(): FakeRoot {
         props.delete(name)
         return old
       },
+      getPropertyValue(name: string): string {
+        return props.get(name) ?? ""
+      },
     },
     classList: {
       toggle(name: string, force?: boolean): boolean {
@@ -292,7 +295,7 @@ describe("frame bridge", () => {
     )
   })
 
-  it("autoResize follows the content both ways and holds only a scrollbar's echo", async () => {
+  it("autoResize follows the content both ways, reserves the scrollbar's room and breaks a loop", async () => {
     const callbacks: ResizeObserverCallback[] = []
     const observed: unknown[] = []
     let disconnected = 0
@@ -311,43 +314,30 @@ describe("frame bridge", () => {
         }
       }
     )
-    cleanups.push(() => vi.unstubAllGlobals())
+    let now = 1_000_000
+    const realNow = Date.now
+    Date.now = () => now
+    cleanups.push(() => {
+      Date.now = realNow
+      vi.unstubAllGlobals()
+    })
     const fire = (): void => {
       for (const callback of callbacks) {
         callback([], {} as ResizeObserver)
       }
     }
 
-    // A 300 px wide document whose body ends at `bottom` with an 8 px
-    // bottom margin, and whose vertical scrollbar (when there is one) takes
-    // `gutter` px; its root element is as tall as the iframe and never
-    // shorter.
+    // A document whose body ends at `bottom` with an 8 px bottom margin.
     const { doc, root } = fakeDocument(sampleText("frame-bootstrap.json"))
     let bottom = 120
-    let gutter = 0
-    // The frame's height as Codeg set it.
-    let viewport = 320
-    Object.defineProperty(root.element, "clientWidth", {
-      configurable: true,
-      get: () => 300 - gutter,
-    })
-    // The body fills the width the scrollbar leaves.
     const body = {
-      getBoundingClientRect: () => ({
-        bottom,
-        height: bottom - 8,
-        width: 300 - gutter,
-      }),
+      getBoundingClientRect: () => ({ bottom, height: bottom - 8 }),
       scrollHeight: 0,
     }
     Object.assign(doc, {
       body,
       defaultView: {
         scrollY: 0,
-        innerWidth: 300,
-        get innerHeight(): number {
-          return viewport
-        },
         getComputedStyle: () => ({ marginBottom: "8px" }),
       },
     })
@@ -373,8 +363,11 @@ describe("frame bridge", () => {
         .map((m) => (m.params as { height: number }).height)
     }
 
+    // The root reserves the scrollbar's room while the document is
+    // followed (a scrollbar coming or going does not reflow the content).
     const resize = client.autoResize()
     expect(observed).toEqual([body])
+    expect(root.props.get("scrollbar-gutter")).toBe("stable")
     expect(await heights(1)).toEqual([128])
 
     // The content got shorter: so does the frame. The same height again
@@ -384,41 +377,64 @@ describe("frame bridge", () => {
     fire()
     expect(await heights(2)).toEqual([128, 48])
 
-    // A loading state, twice in a row: taller, then back. No scrollbar went
-    // away, so every shrink is taken.
+    // A loading state, taller and back, twice, each a second apart: every
+    // shrink is taken.
     for (let round = 0; round < 2; round += 1) {
+      now += 1_000
       bottom = 60
       fire()
+      now += 1_000
       bottom = 40
       fire()
     }
     expect(await heights(6)).toEqual([128, 48, 68, 48, 68, 48])
 
-    // Taller with a scrollbar; the frame grows as asked, the scrollbar
-    // goes, the content is wider and back to the height before: that shrink
-    // is the frame's own echo and is held (the marker shows nothing came
-    // between).
-    bottom = 60
-    gutter = 15
-    viewport = 48
+    // Taller and straight back once (a card that grew while it loaded and
+    // collapsed): the shrink is taken.
+    now += 1_000
+    bottom = 232
     fire()
-    viewport = 68
-    bottom = 40
-    gutter = 0
+    now += 10
+    bottom = 152
     fire()
-    client.requestResize(999)
-    expect(await heights(8)).toEqual([128, 48, 68, 48, 68, 48, 68, 999])
+    expect(await heights(8)).toEqual([128, 48, 68, 48, 68, 48, 240, 160])
 
-    // The content changes again: followed as usual.
+    // The same two heights flipping fast (the layout depends on the
+    // frame's own height): at the third flip the larger one stays, and
+    // later flips ask for nothing.
+    now += 10
+    bottom = 232
+    fire()
+    for (let flip = 0; flip < 3; flip += 1) {
+      now += 10
+      bottom = 152
+      fire()
+      now += 10
+      bottom = 232
+      fire()
+    }
+    client.requestResize(999)
+    expect(await heights(10)).toEqual([
+      128, 48, 68, 48, 68, 48, 240, 160, 240, 999,
+    ])
+
+    // A third height: followed as usual, both ways.
+    now += 10
     bottom = 30
     fire()
-    expect(await heights(9)).toEqual([128, 48, 68, 48, 68, 48, 68, 999, 38])
+    now += 10
+    bottom = 152
+    fire()
+    expect(await heights(12)).toEqual([
+      128, 48, 68, 48, 68, 48, 240, 160, 240, 999, 38, 160,
+    ])
 
     resize.dispose()
     expect(disconnected).toBe(1)
+    expect(root.props.has("scrollbar-gutter")).toBe(false)
 
-    // A given element is followed by its own height, also when its own
-    // width changes while it loads (no scrollbar involved)…
+    // A given element is followed by its own height, both ways.
+    now += 1_000
     let card = { width: 240, height: 80 }
     const element = {
       getBoundingClientRect: () => ({ bottom: 0, ...card }),
@@ -426,47 +442,18 @@ describe("frame bridge", () => {
     } as unknown as Element
     const followed = client.autoResize(element)
     expect(observed.at(-1)).toBe(element)
+    expect(root.props.get("scrollbar-gutter")).toBe("stable")
+    now += 1_000
     card = { width: 160, height: 280 }
     fire()
+    now += 1_000
     card = { width: 240, height: 80 }
     fire()
-    expect(await heights(12)).toEqual([
-      128, 48, 68, 48, 68, 48, 68, 999, 38, 80, 280, 80,
-    ])
-    // …and when a card outgrows a frame Codeg capped below what it asked
-    // (a scrollbar) and collapses: the collapse took the scrollbar away, so
-    // the shrink is taken.
-    card = { width: 240, height: 5_000 }
-    gutter = 15
-    viewport = 80
-    fire()
-    viewport = 4_000
-    card = { width: 240, height: 80 }
-    gutter = 0
-    fire()
-    expect(await heights(14)).toEqual([
-      128, 48, 68, 48, 68, 48, 68, 999, 38, 80, 280, 80, 5_000, 80,
-    ])
-    // A fixed-width card whose height follows the width the scrollbar
-    // leaves (a container query): the frame grows as asked, the scrollbar
-    // goes, the card is shorter again: held, though its width never moved.
-    viewport = 80
-    card = { width: 240, height: 160 }
-    fire()
-    viewport = 160
-    card = { width: 240, height: 240 }
-    gutter = 15
-    fire()
-    viewport = 240
-    card = { width: 240, height: 160 }
-    gutter = 0
-    fire()
-    client.requestResize(777)
-    expect(await heights(17)).toEqual([
-      128, 48, 68, 48, 68, 48, 68, 999, 38, 80, 280, 80, 5_000, 80, 160, 240,
-      777,
+    expect(await heights(15)).toEqual([
+      128, 48, 68, 48, 68, 48, 240, 160, 240, 999, 38, 160, 80, 280, 80,
     ])
     followed.dispose()
+    expect(root.props.has("scrollbar-gutter")).toBe(false)
   })
 
   it("applyTheme sets the CSS variables and the dark class", () => {
