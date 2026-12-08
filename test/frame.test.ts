@@ -292,6 +292,110 @@ describe("frame bridge", () => {
     )
   })
 
+  it("autoResize follows the body both ways and skips a scrollbar bounce", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(1_000_000)
+    const callbacks: ResizeObserverCallback[] = []
+    const observed: unknown[] = []
+    let disconnected = 0
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          callbacks.push(callback)
+        }
+        observe(target: unknown): void {
+          observed.push(target)
+        }
+        unobserve(): void {}
+        disconnect(): void {
+          disconnected += 1
+        }
+      }
+    )
+    cleanups.push(() => vi.unstubAllGlobals())
+    const fire = (): void => {
+      for (const callback of callbacks) {
+        callback([], {} as ResizeObserver)
+      }
+    }
+
+    // A document whose body ends at `bottom` with an 8 px bottom margin;
+    // its root element is as tall as the iframe (320 px) and never shorter.
+    const { doc } = fakeDocument(sampleText("frame-bootstrap.json"))
+    let bottom = 120
+    const body = {
+      getBoundingClientRect: () => ({ bottom, height: bottom - 8 }),
+      scrollHeight: 0,
+    }
+    Object.assign(doc, {
+      body,
+      defaultView: {
+        scrollY: 0,
+        getComputedStyle: () => ({ marginBottom: "8px" }),
+      },
+    })
+    const { parent, posted } = fakeParent()
+    const pending = connect({ document: doc, parent })
+    const port = posted[0]?.ports[0]
+    if (port === undefined) throw new Error("no port was posted")
+    const host = fakeHost(port)
+    host.send(sample("frame-ready.json"))
+    const client = await pending
+    cleanups.push(() => {
+      client.close()
+      host.close()
+    })
+    const heights = async (count: number): Promise<number[]> => {
+      await vi.waitFor(() => {
+        expect(
+          host.received.filter((m) => m.method === "frame/resize")
+        ).toHaveLength(count)
+      })
+      return host.received
+        .filter((m) => m.method === "frame/resize")
+        .map((m) => (m.params as { height: number }).height)
+    }
+
+    const resize = client.autoResize()
+    expect(observed).toEqual([body])
+    expect(await heights(1)).toEqual([128])
+
+    // The content got shorter: so does the frame.
+    bottom = 40
+    fire()
+    expect(await heights(2)).toEqual([128, 48])
+    // The same height again asks for nothing.
+    fire()
+
+    // It grew, then went straight back within the bounce window (a
+    // scrollbar that came and went): the shrink is skipped.
+    bottom = 60
+    fire()
+    bottom = 40
+    vi.setSystemTime(1_000_100)
+    fire()
+    client.requestResize(999)
+    expect(await heights(4)).toEqual([128, 48, 68, 999])
+
+    // Later, the same shrink goes through.
+    vi.setSystemTime(1_001_000)
+    fire()
+    expect(await heights(5)).toEqual([128, 48, 68, 999, 48])
+
+    resize.dispose()
+    expect(disconnected).toBe(1)
+
+    // A given element is followed by its own height.
+    const element = {
+      getBoundingClientRect: () => ({ bottom: 0, height: 30 }),
+      scrollHeight: 50,
+    } as unknown as Element
+    client.autoResize(element)
+    expect(observed.at(-1)).toBe(element)
+    expect(await heights(6)).toEqual([128, 48, 68, 999, 48, 50])
+  })
+
   it("applyTheme sets the CSS variables and the dark class", () => {
     const root = fakeRoot()
     applyTheme(

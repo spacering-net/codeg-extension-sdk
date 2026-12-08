@@ -103,8 +103,14 @@ export interface FrameClient {
    */
   requestResize(height: number): void
   /**
-   * Follows the content's height with a `ResizeObserver` (on
-   * `document.documentElement` unless given) and asks for it as it changes.
+   * Follows the content's height with a `ResizeObserver` and asks for it as
+   * it changes, taller or shorter. By default the content is the document's
+   * `<body>` (its bottom edge plus its bottom margin), which, unlike the
+   * root element, does not stretch to the iframe: keep it at its natural
+   * height (no `height: 100%` or `vh` sizes on it). Given an element, its
+   * own height is followed. A shrink that would undo the growth just before
+   * it (a scrollbar appearing and going away) is skipped, so the height
+   * does not flip back and forth.
    */
   autoResize(element?: Element): Disposable
   /** Closes the port. */
@@ -347,9 +353,24 @@ export function connect(options?: ConnectOptions): Promise<FrameClient> {
       },
       requestResize,
       autoResize(element?: Element): Disposable {
-        const target = element ?? doc?.documentElement
-        if (target === undefined) return { dispose: () => undefined }
-        const measure = (): void => requestResize(target.scrollHeight)
+        const body = doc?.body ?? undefined
+        // The document itself: follow its body, which keeps its content's
+        // height (the root element is at least as tall as the iframe).
+        const followsBody =
+          element === undefined ||
+          element === doc?.documentElement ||
+          element === body
+        const target = followsBody ? body : element
+        if (target === undefined || target === null) {
+          return { dispose: () => undefined }
+        }
+        const height = (): number =>
+          followsBody ? documentHeight(target, doc) : elementHeight(target)
+        const damper = createResizeDamper()
+        const measure = (): void => {
+          const next = damper.next(height())
+          if (next !== undefined) requestResize(next)
+        }
         measure()
         if (typeof ResizeObserver === "undefined") {
           return { dispose: () => undefined }
@@ -444,6 +465,70 @@ export function connect(options?: ConnectOptions): Promise<FrameClient> {
     // origin is opaque and the parent's origin cannot be named.
     parent.postMessage(hello, "*", [channel.port2])
   })
+}
+
+/**
+ * How the document's content is measured by {@link FrameClient.autoResize}:
+ * the bottom edge of `body` in the document (scrolled or not) plus its
+ * bottom margin.
+ */
+function documentHeight(body: Element, doc: Document | undefined): number {
+  const view = doc?.defaultView ?? undefined
+  const scrolled = view?.scrollY ?? doc?.documentElement?.scrollTop ?? 0
+  let margin = 0
+  try {
+    const value = view?.getComputedStyle(body).marginBottom
+    margin = value === undefined ? 0 : Number.parseFloat(value) || 0
+  } catch {
+    // No computed style (a detached document): no margin.
+  }
+  return body.getBoundingClientRect().bottom + scrolled + margin
+}
+
+/** A given element's height: its box, or its content when that overflows. */
+function elementHeight(element: Element): number {
+  return Math.max(element.getBoundingClientRect().height, element.scrollHeight)
+}
+
+/**
+ * How long after growing a shrink back to the height before is taken for
+ * the growth's own echo (a scrollbar that appeared, then went away once the
+ * frame grew) and skipped.
+ */
+const RESIZE_BOUNCE_MS = 500
+
+/**
+ * Decides which measured heights {@link FrameClient.autoResize} asks for:
+ * each new one (rounded up), except a repeat of the last, and except a
+ * shrink straight back to the height before a growth within
+ * `RESIZE_BOUNCE_MS` of it, which would otherwise make the frame and its
+ * content resize each other back and forth.
+ */
+function createResizeDamper(now: () => number = Date.now): {
+  next(height: number): number | undefined
+} {
+  let last: number | undefined
+  let beforeLast: number | undefined
+  let grewAt = Number.NEGATIVE_INFINITY
+  return {
+    next(height: number): number | undefined {
+      if (!Number.isFinite(height)) return undefined
+      const rounded = Math.max(0, Math.ceil(height))
+      if (rounded === last) return undefined
+      if (
+        last !== undefined &&
+        rounded < last &&
+        rounded === beforeLast &&
+        now() - grewAt < RESIZE_BOUNCE_MS
+      ) {
+        return undefined
+      }
+      if (last !== undefined && rounded > last) grewAt = now()
+      beforeLast = last
+      last = rounded
+      return rounded
+    },
+  }
 }
 
 /** The CSS variables `applyTheme` set on each element, to clear stale ones. */

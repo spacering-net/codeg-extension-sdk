@@ -11,6 +11,10 @@ import type {
 } from "./generated/meta.js"
 import type {
   ApiVersion,
+  AttachmentResolveInput,
+  AttachmentResolveResult,
+  AttachmentSearchInput,
+  AttachmentSearchResult,
   Capability,
   EventName,
   HookEvent,
@@ -18,6 +22,10 @@ import type {
   InitializeParams,
   LogParams,
   NavBadgeTone,
+  NewWorkspaceApplyInput,
+  NewWorkspaceApplyResult,
+  NewWorkspaceOptionsInput,
+  NewWorkspaceOptionsResult,
   PanelContext,
   PanelPost,
   PlatformKey,
@@ -25,7 +33,15 @@ import type {
   SettingsMigrateParams,
   SettingsMigrateResult,
   SettingsValues,
+  SlashCommandInput,
+  SlashCommandResult,
   StatusBarItemUpdate,
+  ToolRenderInput,
+  ToolRenderResult,
+  UsageReportInput,
+  UsageReportResult,
+  WorkspaceBadgesInput,
+  WorkspaceBadgesResult,
 } from "./generated/types.js"
 import { currentInitializeParams, runOverStdio } from "./internal/runtime.js"
 
@@ -132,6 +148,74 @@ export type ToolHandler = (
 ) => unknown | Promise<unknown>
 
 /**
+ * The input and result of each `contrib/request` kind: what Codeg asks for
+ * one of the extension's phase-two mount points (`contributes.toolRenderers`,
+ * `slashCommands`, `attachmentSources`, `workspaceBadges`,
+ * `newWorkspaceItems`, `usageSources`) and what the handler answers. Codeg
+ * checks the answer against the kind's schema and limits before using it.
+ */
+export interface ContribKinds {
+  /** How a tool call matching a `toolRenderers` entry looks. */
+  toolRender: { input: ToolRenderInput; result: ToolRenderResult }
+  /** What a `slashCommands` entry does when chosen. */
+  slashCommand: { input: SlashCommandInput; result: SlashCommandResult }
+  /** Search an `attachmentSources` entry. */
+  attachmentSearch: {
+    input: AttachmentSearchInput
+    result: AttachmentSearchResult
+  }
+  /** The text snapshot of an attachment chosen from a search. */
+  attachmentResolve: {
+    input: AttachmentResolveInput
+    result: AttachmentResolveResult
+  }
+  /** The badges of the visible workspace rows. */
+  workspaceBadges: {
+    input: WorkspaceBadgesInput
+    result: WorkspaceBadgesResult
+  }
+  /** The options of a `newWorkspaceItems` select or search. */
+  newWorkspaceOptions: {
+    input: NewWorkspaceOptionsInput
+    result: NewWorkspaceOptionsResult
+  }
+  /** The draft patch for a value chosen in a `newWorkspaceItems` field. */
+  newWorkspaceApply: {
+    input: NewWorkspaceApplyInput
+    result: NewWorkspaceApplyResult
+  }
+  /** The current usage of a `usageSources` entry. */
+  usageReport: { input: UsageReportInput; result: UsageReportResult }
+}
+
+/** A `contrib/request` kind. */
+export type ContribKind = keyof ContribKinds
+
+/** What a mount point handler is told besides the request's input. */
+export interface ContribContext<
+  K extends ContribKind = ContribKind,
+> extends RequestContext {
+  /** The kind of request. */
+  readonly kind: K
+  /**
+   * The contribution's `id` in the manifest (for `attachmentSearch` and
+   * `attachmentResolve` the attachment source's, for `newWorkspaceOptions`
+   * and `newWorkspaceApply` the form item's).
+   */
+  readonly id: string
+}
+
+/**
+ * Answers one kind of `contrib/request` for one contribution. The result
+ * goes back to Codeg, which checks it against the kind's schema; throwing
+ * fails that one request (Codeg shows nothing partial).
+ */
+export type ContribHandler<K extends ContribKind> = (
+  input: ContribKinds[K]["input"],
+  context: ContribContext<K>
+) => ContribKinds[K]["result"] | Promise<ContribKinds[K]["result"]>
+
+/**
  * The host API a settings migration may use: in `migrate` mode Codeg serves
  * only `log` and `settings/get`.
  */
@@ -212,6 +296,22 @@ export interface PanelsNamespace {
 export interface ToolsNamespace {
   /** Handles a model tool the manifest declares. Register during `activate`. */
   handle(id: string, handler: ToolHandler): Disposable
+}
+
+/** `codeg.contrib` */
+export interface ContribNamespace {
+  /**
+   * Answers Codeg's `contrib/request` of one kind for one contribution the
+   * manifest declares, e.g. `contrib.handle("slashCommand", "issue", …)`.
+   * One handler per kind and id; registering again replaces it. Codeg does
+   * not need these listed in the handshake, so they may also be registered
+   * after `activate`; a request with no handler fails with `not_found`.
+   */
+  handle<K extends ContribKind>(
+    kind: K,
+    id: string,
+    handler: ContribHandler<K>
+  ): Disposable
 }
 
 /** `codeg.statusBar` */
@@ -295,6 +395,7 @@ export interface Codeg extends HostApi {
   readonly commands: CommandsNamespace
   readonly panels: PanelsNamespace
   readonly tools: ToolsNamespace
+  readonly contrib: ContribNamespace
   readonly statusBar: StatusBarNamespace
   readonly nav: NavNamespace
   readonly settings: SettingsNamespace

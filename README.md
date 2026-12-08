@@ -2,12 +2,12 @@
 
 The SDK for writing [Codeg](https://codeg.ai) extensions.
 
-| Import                     | Runs in                           | What                                                                                                                                                                                            |
-| -------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@codeg/extension`         | the extension process (Node ≥ 20) | `defineExtension`, the `codeg` object (host API by namespace, hooks, events, commands, panels, tools, status bar, nav badge, settings, storage, secrets, log), errors, the generated wire types |
-| `@codeg/extension/frame`   | an iframe panel (browser)         | the bridge to Codeg: handshake, `request(name, input)`, host API calls a frame may make, context updates, resize                                                                                |
-| `@codeg/extension/spec`    | anywhere                          | json-render panel spec types and builders, Codeg's panel actions (`codeg.request`, `codeg.openConversation`, …)                                                                                 |
-| `@codeg/extension/testing` | tests                             | `createTestHost()`: a fake Codeg that runs hooks, events, commands, panel requests and tools, fakes host methods and records calls                                                              |
+| Import                     | Runs in                           | What                                                                                                                                                                                                          |
+| -------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@codeg/extension`         | the extension process (Node ≥ 20) | `defineExtension`, the `codeg` object (host API by namespace, hooks, events, commands, panels, tools, mount points, status bar, nav badge, settings, storage, secrets, log), errors, the generated wire types |
+| `@codeg/extension/frame`   | an iframe panel (browser)         | the bridge to Codeg: handshake, `request(name, input)`, host API calls a frame may make, context updates, resize                                                                                              |
+| `@codeg/extension/spec`    | anywhere                          | json-render panel spec types and builders, Codeg's panel actions (`codeg.request`, `codeg.openConversation`, …)                                                                                               |
+| `@codeg/extension/testing` | tests                             | `createTestHost()`: a fake Codeg that runs hooks, events, commands, panel requests and tools, fakes host methods and records calls                                                                            |
 
 Documentation lives in the Codeg docs, under "Extensions".
 
@@ -125,6 +125,32 @@ const issues = await codeg.request("list", { project: "PROJ" })
 codeg.onContext((context) => console.log(context.locale))
 codeg.autoResize()
 ```
+
+`autoResize()` follows the height of the page's `<body>`, growing and
+shrinking with it, so keep the body at its natural height (no
+`height: 100%` or `vh` sizes on it); pass an element to follow that one
+instead.
+
+## Mount points
+
+The phase-two mount points that need data — tool renderers, slash
+commands, attachment sources, workspace badges, new-workspace form items,
+usage sources — reach the process as `contrib/request {kind, id, input}`.
+Answer each with `codeg.contrib.handle(kind, id, handler)`; the input and
+result are typed per kind (`ContribKinds`), and Codeg checks the result
+against the kind's schema.
+
+```ts
+codeg.contrib.handle("slashCommand", "issue", (input) => ({
+  kind: "insertText",
+  text: `PROJ-${input.args.trim()}`,
+}))
+codeg.contrib.handle("attachmentSearch", "jira", async (input) => ({
+  items: await searchIssues(input.query),
+}))
+```
+
+`createTestHost()` sends one with `host.requestContrib(kind, id, input)`.
 
 ## Package layout
 

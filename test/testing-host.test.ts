@@ -161,6 +161,51 @@ describe("testing host", () => {
     })
   })
 
+  it("requestContrib reaches the mount point handler for its kind and id", async () => {
+    const { extension, codeg } = keeper()
+    const host = createTestHost()
+    await host.load(extension)
+    // Registered after activate: Codeg does not need them in the handshake.
+    const slash = codeg().contrib.handle(
+      "slashCommand",
+      "issue",
+      (input, context) => ({
+        kind: "insertText",
+        text: `${context.kind}:${context.id}:${input.args}`,
+      })
+    )
+    codeg().contrib.handle("attachmentSearch", "jira", (input) => ({
+      items: [{ id: "PROJ-1", title: `match ${input.query}` }],
+    }))
+    expect(host.logs).toEqual([])
+
+    await expect(
+      host.requestContrib("slashCommand", "issue", {
+        args: "PROJ-1",
+        draft: "/issue PROJ-1",
+      })
+    ).resolves.toEqual({
+      kind: "insertText",
+      text: "slashCommand:issue:PROJ-1",
+    })
+    await expect(
+      host.requestContrib("attachmentSearch", "jira", { query: "login" })
+    ).resolves.toEqual({ items: [{ id: "PROJ-1", title: "match login" }] })
+    // Another kind with the same id, or another id, has no handler.
+    await expect(
+      host.requestContrib("attachmentResolve", "jira", { itemId: "PROJ-1" })
+    ).rejects.toMatchObject({ code: ErrorCode.NotFound })
+    slash.dispose()
+    await expect(
+      host.requestContrib("slashCommand", "issue", { args: "", draft: "/" })
+    ).rejects.toMatchObject({ code: ErrorCode.NotFound })
+    // The handshake lists no contrib handlers.
+    expect(host.initializeResult).toEqual({ handlers: {} })
+    expect(() =>
+      codeg().contrib.handle("nope" as never, "x", () => null as never)
+    ).toThrow(CodegError)
+  })
+
   it("records host calls with their params and outcome", async () => {
     const { extension, codeg } = keeper()
     const host = createTestHost({ grantedCapabilities: ["conversations:read"] })

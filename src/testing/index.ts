@@ -26,7 +26,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { CodegError, ErrorCode } from "../errors.js"
-import type { Extension } from "../extension.js"
+import type { ContribKind, ContribKinds, Extension } from "../extension.js"
 import {
   API_VERSION,
   HOST_METHODS,
@@ -164,6 +164,18 @@ export interface TestHost {
     conversationId?: string,
     options?: TestRequestOptions
   ): Promise<unknown>
+  /**
+   * Sends a mount point request (`contrib/request`), e.g.
+   * `requestContrib("slashCommand", "issue", { conversationId: "12", … })`.
+   * The answer is what the handler returned; Codeg's schema check of it is
+   * not run here.
+   */
+  requestContrib<K extends ContribKind>(
+    kind: K,
+    id: string,
+    input?: ContribKinds[K]["input"],
+    options?: TestRequestOptions
+  ): Promise<ContribKinds[K]["result"]>
   /** Runs a settings migration (`settings/migrate`); load with `mode: "migrate"`. */
   migrateSettings(params: SettingsMigrateParams): Promise<SettingsMigrateResult>
   /** Changes the settings and sends `settings/changed`. */
@@ -622,6 +634,20 @@ export function createTestHost(options?: TestHostOptions): TestHost {
           : { tool, input: input ?? null, conversationId },
         requestOptions("tool/call", given)
       )
+    },
+
+    async requestContrib<K extends ContribKind>(
+      kind: K,
+      id: string,
+      input?: ContribKinds[K]["input"],
+      given?: TestRequestOptions
+    ): Promise<ContribKinds[K]["result"]> {
+      loaded()
+      return (await host.request(
+        "contrib/request",
+        input === undefined ? { kind, id } : { kind, id, input },
+        requestOptions("contrib/request", given)
+      )) as ContribKinds[K]["result"]
     },
 
     async migrateSettings(

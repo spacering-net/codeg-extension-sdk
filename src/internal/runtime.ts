@@ -4,6 +4,8 @@ import { CodegError, ErrorCode } from "../errors.js"
 import type {
   Codeg,
   CommandHandler,
+  ContribHandler,
+  ContribKind,
   EventHandler,
   ExtensionDefinition,
   HookHandler,
@@ -48,9 +50,10 @@ import { lineChannel, stdioTransport } from "./stdio.js"
  * The extension side of the process protocol: answers `initialize` (runs
  * `activate`, collects the registered handlers and the initial status bar
  * and badge values), dispatches `hook/run`, `command/invoke`,
- * `panel/request`, `tool/call`, `settings/migrate`, `event/deliver`,
- * `settings/changed`, handles `shutdown`/`exit`, and builds the {@link Codeg}
- * object whose host methods become requests on the connection.
+ * `panel/request`, `tool/call`, `contrib/request`, `settings/migrate`,
+ * `event/deliver`, `settings/changed`, handles `shutdown`/`exit`, and builds
+ * the {@link Codeg} object whose host methods become requests on the
+ * connection.
  *
  * Shared with `@codeg/extension/testing`, which drives it over an in-memory
  * connection.
@@ -83,6 +86,31 @@ type AnyHookHandler = (
   context: { readonly signal: AbortSignal; readonly event: HookEvent }
 ) => unknown
 type AnyEventHandler = (payload: unknown, event: string) => unknown
+type AnyContribHandler = (
+  input: unknown,
+  context: {
+    readonly signal: AbortSignal
+    readonly kind: ContribKind
+    readonly id: string
+  }
+) => unknown
+
+/** Every `contrib/request` kind (`ContribKinds`). */
+const CONTRIB_KINDS = new Set<string>([
+  "toolRender",
+  "slashCommand",
+  "attachmentSearch",
+  "attachmentResolve",
+  "workspaceBadges",
+  "newWorkspaceOptions",
+  "newWorkspaceApply",
+  "usageReport",
+] satisfies ContribKind[])
+
+/** The key of a mount point handler: its kind and contribution id. */
+function contribKey(kind: string, id: string): string {
+  return `${kind}\u0000${id}`
+}
 
 /** The `initialize` params of the latest runtime in this process. */
 let latestParams: Readonly<InitializeParams> | undefined
@@ -191,6 +219,7 @@ export function createRuntime(
   const commands = new Map<string, CommandHandler>()
   const panels = new Map<string, Map<string, PanelRequestHandler>>()
   const tools = new Map<string, ToolHandler>()
+  const contribs = new Map<string, AnyContribHandler>()
   const settingsListeners = new Set<{
     listener: (values: SettingsValues) => void
   }>()
@@ -596,6 +625,27 @@ export function createRuntime(
           return register(tools, id, handler)
         },
       },
+      contrib: {
+        handle<K extends ContribKind>(
+          kind: K,
+          id: string,
+          handler: ContribHandler<K>
+        ): Disposable {
+          if (!CONTRIB_KINDS.has(kind)) {
+            throw new CodegError(
+              ErrorCode.InvalidParams,
+              `Codeg has no mount point request kind \`${String(kind)}\``
+            )
+          }
+          // Not listed in the handshake: Codeg sends `contrib/request` for
+          // what the manifest declares, so a late registration still works.
+          return register(
+            contribs,
+            contribKey(kind, id),
+            handler as unknown as AnyContribHandler
+          )
+        },
+      },
       statusBar: {
         set(id, item): void {
           hostNotify("ui/statusBar", { ...item, id })
@@ -869,6 +919,30 @@ export function createRuntime(
     const conversationId =
       typeof raw.conversationId === "string" ? raw.conversationId : undefined
     return handler(raw.input, { signal, tool, conversationId })
+  })
+
+  connection.onRequest("contrib/request", async (raw, signal) => {
+    requireNormal("contrib/request")
+    if (
+      !isObject(raw) ||
+      typeof raw.kind !== "string" ||
+      typeof raw.id !== "string"
+    ) {
+      throw new CodegError(
+        ErrorCode.InvalidParams,
+        "`contrib/request` needs {kind, id, input?}"
+      )
+    }
+    const kind = raw.kind
+    const id = raw.id
+    const handler = contribs.get(contribKey(kind, id))
+    if (handler === undefined) {
+      throw new CodegError(
+        ErrorCode.NotFound,
+        `no handler is registered for \`${kind}\` of \`${id}\``
+      )
+    }
+    return handler(raw.input, { signal, kind: kind as ContribKind, id })
   })
 
   connection.onRequest(
