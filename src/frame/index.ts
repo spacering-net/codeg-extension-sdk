@@ -111,9 +111,10 @@ export interface FrameClient {
    * own height is followed. While it follows, the document's root reserves
    * the room of a vertical scrollbar (`scrollbar-gutter: stable`), so a
    * scrollbar coming or going does not reflow the content and change the
-   * height it asks for. Where that is not supported, a height that keeps
-   * flipping between the same two values (three flips within 250 ms) stays
-   * at the larger one until the content asks for a third.
+   * height it asks for. A height that still keeps flipping between the
+   * same two values (three flips within 250 ms: an engine without
+   * `scrollbar-gutter`, or a layout that depends on the frame's own height)
+   * stays at the larger one until the content asks for a third.
    */
   autoResize(element?: Element): Disposable
   /** Closes the port. */
@@ -495,23 +496,43 @@ function elementHeight(element: Element): number {
   return Math.max(element.getBoundingClientRect().height, element.scrollHeight)
 }
 
+/** Per root style: how many autoResize subscriptions reserve its gutter, and what it had before. */
+const gutterReservations = new WeakMap<
+  CSSStyleDeclaration,
+  { count: number; value: string; priority: string }
+>()
+
 /**
  * Makes the document's root reserve the room of a vertical scrollbar
  * (`scrollbar-gutter: stable`) so that the scrollbar coming or going does
- * not change the width the content lays out in; returns what puts the
- * previous value back.
+ * not change the width the content lays out in; returns what releases this
+ * reservation. Reservations on the same document are counted: the root's
+ * own value (and its priority) comes back when the last one is released.
  */
 function reserveScrollbarGutter(doc: Document | undefined): () => void {
   const style = doc?.documentElement?.style
   if (style === undefined || style === null) return () => undefined
-  const previous = style.getPropertyValue("scrollbar-gutter")
-  style.setProperty("scrollbar-gutter", "stable")
-  let restored = false
+  let reservation = gutterReservations.get(style)
+  if (reservation === undefined) {
+    reservation = {
+      count: 0,
+      value: style.getPropertyValue("scrollbar-gutter"),
+      priority: style.getPropertyPriority("scrollbar-gutter"),
+    }
+    gutterReservations.set(style, reservation)
+    style.setProperty("scrollbar-gutter", "stable")
+  }
+  reservation.count += 1
+  const held = reservation
+  let released = false
   return () => {
-    if (restored) return
-    restored = true
-    if (previous === "") style.removeProperty("scrollbar-gutter")
-    else style.setProperty("scrollbar-gutter", previous)
+    if (released) return
+    released = true
+    held.count -= 1
+    if (held.count > 0) return
+    gutterReservations.delete(style)
+    if (held.value === "") style.removeProperty("scrollbar-gutter")
+    else style.setProperty("scrollbar-gutter", held.value, held.priority)
   }
 }
 
@@ -555,7 +576,9 @@ function createResizeDamper(): {
           return larger
         }
       } else {
-        flips = last === undefined ? [] : [now]
+        // A new pair. Leaving a held height does not count as a flip: the
+        // content did not come from it.
+        flips = last === undefined || held ? [] : [now]
         held = false
       }
       other = last

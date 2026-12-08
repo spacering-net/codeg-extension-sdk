@@ -24,19 +24,25 @@ interface FakeRoot {
 
 function fakeRoot(): FakeRoot {
   const props = new Map<string, string>()
+  const priorities = new Map<string, string>()
   const classes = new Set<string>()
   const element = {
     style: {
-      setProperty(name: string, value: string): void {
+      setProperty(name: string, value: string, priority = ""): void {
         props.set(name, value)
+        priorities.set(name, priority)
       },
       removeProperty(name: string): string {
         const old = props.get(name) ?? ""
         props.delete(name)
+        priorities.delete(name)
         return old
       },
       getPropertyValue(name: string): string {
         return props.get(name) ?? ""
+      },
+      getPropertyPriority(name: string): string {
+        return priorities.get(name) ?? ""
       },
     },
     classList: {
@@ -429,6 +435,33 @@ describe("frame bridge", () => {
       128, 48, 68, 48, 68, 48, 240, 160, 240, 999, 38, 160,
     ])
 
+    // Held again, then a loading cycle right after a third height released
+    // it: leaving the held height is not a flip, so the cycle is followed.
+    now += 1_000
+    bottom = 232
+    fire()
+    for (let flip = 0; flip < 2; flip += 1) {
+      now += 10
+      bottom = 152
+      fire()
+      now += 10
+      bottom = 232
+      fire()
+    }
+    now += 1_000
+    bottom = 112
+    fire()
+    now += 10
+    bottom = 232
+    fire()
+    now += 10
+    bottom = 112
+    fire()
+    expect(await heights(18)).toEqual([
+      128, 48, 68, 48, 68, 48, 240, 160, 240, 999, 38, 160, 240, 160, 240, 120,
+      240, 120,
+    ])
+
     resize.dispose()
     expect(disconnected).toBe(1)
     expect(root.props.has("scrollbar-gutter")).toBe(false)
@@ -449,11 +482,30 @@ describe("frame bridge", () => {
     now += 1_000
     card = { width: 240, height: 80 }
     fire()
-    expect(await heights(15)).toEqual([
-      128, 48, 68, 48, 68, 48, 240, 160, 240, 999, 38, 160, 80, 280, 80,
+    expect(await heights(21)).toEqual([
+      128, 48, 68, 48, 68, 48, 240, 160, 240, 999, 38, 160, 240, 160, 240, 120,
+      240, 120, 80, 280, 80,
     ])
     followed.dispose()
     expect(root.props.has("scrollbar-gutter")).toBe(false)
+
+    // Overlapping subscriptions share the reservation, in either disposal
+    // order, and the root's own value and priority come back at the end.
+    root.element.style.setProperty("scrollbar-gutter", "auto", "important")
+    for (const order of ["first-first", "last-first"] as const) {
+      const first = client.autoResize()
+      const second = client.autoResize(element)
+      expect(root.props.get("scrollbar-gutter")).toBe("stable")
+      const [early, late] =
+        order === "first-first" ? [first, second] : [second, first]
+      early.dispose()
+      expect(root.props.get("scrollbar-gutter")).toBe("stable")
+      late.dispose()
+      expect(root.props.get("scrollbar-gutter")).toBe("auto")
+      expect(root.element.style.getPropertyPriority("scrollbar-gutter")).toBe(
+        "important"
+      )
+    }
   })
 
   it("applyTheme sets the CSS variables and the dark class", () => {
