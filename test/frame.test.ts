@@ -329,8 +329,13 @@ describe("frame bridge", () => {
       configurable: true,
       get: () => 300 - gutter,
     })
+    // The body fills the width the scrollbar leaves.
     const body = {
-      getBoundingClientRect: () => ({ bottom, height: bottom - 8 }),
+      getBoundingClientRect: () => ({
+        bottom,
+        height: bottom - 8,
+        width: 300 - gutter,
+      }),
       scrollHeight: 0,
     }
     Object.assign(doc, {
@@ -405,13 +410,13 @@ describe("frame bridge", () => {
     expect(disconnected).toBe(1)
 
     // A given element is followed by its own height, also when its own
-    // width changes while it loads (no scrollbar involved).
+    // width changes while it loads (no scrollbar involved)…
     let card = { width: 240, height: 80 }
     const element = {
       getBoundingClientRect: () => ({ bottom: 0, ...card }),
       scrollHeight: 0,
     } as unknown as Element
-    client.autoResize(element)
+    const followed = client.autoResize(element)
     expect(observed.at(-1)).toBe(element)
     card = { width: 160, height: 280 }
     fire()
@@ -420,6 +425,19 @@ describe("frame bridge", () => {
     expect(await heights(12)).toEqual([
       128, 48, 68, 48, 68, 48, 68, 999, 38, 80, 280, 80,
     ])
+    // …and when a fixed-width card outgrows the frame (a scrollbar) and
+    // collapses again: the scrollbar goes because the content shrank, the
+    // card does not get wider, so the shrink is taken.
+    card = { width: 240, height: 5_000 }
+    gutter = 15
+    fire()
+    card = { width: 240, height: 80 }
+    gutter = 0
+    fire()
+    expect(await heights(14)).toEqual([
+      128, 48, 68, 48, 68, 48, 68, 999, 38, 80, 280, 80, 5_000, 80,
+    ])
+    followed.dispose()
   })
 
   it("applyTheme sets the CSS variables and the dark class", () => {
