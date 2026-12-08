@@ -43,6 +43,20 @@ const INPUTS: Record<HookEvent, unknown> = {
     agent: "claude_code",
     tool: { kind: "terminal", command: "rm", args: ["-rf", "/"] },
   },
+  "worktree.create.before": {
+    folderId: "3",
+    repositoryPath: "/work/app",
+    path: "/work/app-worktrees/feature",
+    branch: "feature",
+    origin: { kind: "user" },
+  },
+  "workspace.open.before": { path: "/work/app" },
+  "conversation.create.before": {
+    agent: "claude_code",
+    folderId: "3",
+    kind: "regular",
+    title: "Fix PROJ-123",
+  },
 }
 
 /** Starts an extension and runs one hook in it; resolves with the answer. */
