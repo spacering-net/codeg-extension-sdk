@@ -292,7 +292,7 @@ describe("frame bridge", () => {
     )
   })
 
-  it("autoResize follows the body both ways and holds only a scrollbar's echo", async () => {
+  it("autoResize follows the content both ways and holds only a scrollbar's echo", async () => {
     const callbacks: ResizeObserverCallback[] = []
     const observed: unknown[] = []
     let disconnected = 0
@@ -318,20 +318,26 @@ describe("frame bridge", () => {
       }
     }
 
-    // A document whose body ends at `bottom` with an 8 px bottom margin and
-    // is `width` wide; its root element is as tall as the iframe (320 px)
-    // and never shorter.
-    const { doc } = fakeDocument(sampleText("frame-bootstrap.json"))
+    // A 300 px wide document whose body ends at `bottom` with an 8 px
+    // bottom margin, and whose vertical scrollbar (when there is one) takes
+    // `gutter` px; its root element is as tall as the iframe and never
+    // shorter.
+    const { doc, root } = fakeDocument(sampleText("frame-bootstrap.json"))
     let bottom = 120
-    let width = 300
+    let gutter = 0
+    Object.defineProperty(root.element, "clientWidth", {
+      configurable: true,
+      get: () => 300 - gutter,
+    })
     const body = {
-      getBoundingClientRect: () => ({ bottom, height: bottom - 8, width }),
+      getBoundingClientRect: () => ({ bottom, height: bottom - 8 }),
       scrollHeight: 0,
     }
     Object.assign(doc, {
       body,
       defaultView: {
         scrollY: 0,
+        innerWidth: 300,
         getComputedStyle: () => ({ marginBottom: "8px" }),
       },
     })
@@ -368,8 +374,8 @@ describe("frame bridge", () => {
     fire()
     expect(await heights(2)).toEqual([128, 48])
 
-    // A loading state, twice in a row: taller, then back. The width did not
-    // change, so every shrink is taken.
+    // A loading state, twice in a row: taller, then back. No scrollbar went
+    // away, so every shrink is taken.
     for (let round = 0; round < 2; round += 1) {
       bottom = 60
       fire()
@@ -378,15 +384,14 @@ describe("frame bridge", () => {
     }
     expect(await heights(6)).toEqual([128, 48, 68, 48, 68, 48])
 
-    // Taller with a scrollbar (narrower); the frame grows, the scrollbar
-    // goes, the content is wider and back to the height before: that
-    // shrink is the frame's own echo and is held (the marker shows nothing
-    // came between).
+    // Taller with a scrollbar; the frame grows, the scrollbar goes, the
+    // content is wider and back to the height before: that shrink is the
+    // frame's own echo and is held (the marker shows nothing came between).
     bottom = 60
-    width = 285
+    gutter = 15
     fire()
     bottom = 40
-    width = 300
+    gutter = 0
     fire()
     client.requestResize(999)
     expect(await heights(8)).toEqual([128, 48, 68, 48, 68, 48, 68, 999])
@@ -399,15 +404,21 @@ describe("frame bridge", () => {
     resize.dispose()
     expect(disconnected).toBe(1)
 
-    // A given element is followed by its own height.
+    // A given element is followed by its own height, also when its own
+    // width changes while it loads (no scrollbar involved).
+    let card = { width: 240, height: 80 }
     const element = {
-      getBoundingClientRect: () => ({ bottom: 0, height: 30, width: 100 }),
-      scrollHeight: 50,
+      getBoundingClientRect: () => ({ bottom: 0, ...card }),
+      scrollHeight: 0,
     } as unknown as Element
     client.autoResize(element)
     expect(observed.at(-1)).toBe(element)
-    expect(await heights(10)).toEqual([
-      128, 48, 68, 48, 68, 48, 68, 999, 38, 50,
+    card = { width: 160, height: 280 }
+    fire()
+    card = { width: 240, height: 80 }
+    fire()
+    expect(await heights(12)).toEqual([
+      128, 48, 68, 48, 68, 48, 68, 999, 38, 80, 280, 80,
     ])
   })
 

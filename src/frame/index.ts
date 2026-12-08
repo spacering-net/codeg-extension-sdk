@@ -109,11 +109,11 @@ export interface FrameClient {
    * root element, does not stretch to the iframe: keep it at its natural
    * height (no `height: 100%` or `vh` sizes on it). Given an element, its
    * own height is followed. One shrink is held: straight back to the height
-   * before the last growth while the content's width changed since that
-   * growth was measured — the frame's own resize taking a scrollbar away
-   * and reflowing the content, which would otherwise make the frame and its
-   * content resize each other back and forth. The larger height stays then
-   * (until the content changes again).
+   * before the last growth, measured just after the document's vertical
+   * scrollbar went away — the frame's own growth removed it and the wider
+   * content got shorter, and taking that shrink would bring the scrollbar
+   * back and the growth with it, over and over. The larger height stays
+   * then (until the content changes again).
    */
   autoResize(element?: Element): Disposable
   /** Closes the port. */
@@ -371,10 +371,7 @@ export function connect(options?: ConnectOptions): Promise<FrameClient> {
           followsBody ? documentHeight(target, doc) : elementHeight(target)
         const damper = createResizeDamper()
         const measure = (): void => {
-          const next = damper.next(
-            height(),
-            target.getBoundingClientRect().width
-          )
+          const next = damper.next(height(), scrollbarGutter(doc))
           if (next !== null) requestResize(next)
         }
         measure()
@@ -497,30 +494,43 @@ function elementHeight(element: Element): number {
 }
 
 /**
+ * The width the document's vertical scrollbar takes from its window (0
+ * when there is none, or when scrollbars overlay the content).
+ */
+function scrollbarGutter(doc: Document | undefined): number {
+  const view = doc?.defaultView ?? undefined
+  const root = doc?.documentElement
+  if (view === undefined || root === undefined || root === null) return 0
+  const gutter = view.innerWidth - root.clientWidth
+  return Number.isFinite(gutter) && gutter > 0 ? gutter : 0
+}
+
+/**
  * Decides which measured heights {@link FrameClient.autoResize} asks for:
  * each new one (rounded up), except a repeat of the last, and except a
- * shrink straight back to the height before the last growth while the
- * content's width differs from the previous measurement. That shrink is
- * the frame's own resize at work — growing took a scrollbar away, the
- * content got wider and so shorter — and taking it would bring the
- * scrollbar back and the growth with it, over and over. A shrink at an
- * unchanged width (a loading state that ended) is always taken.
+ * shrink straight back to the height before the last growth measured just
+ * after the document's vertical scrollbar went away (`gutter` was above 0
+ * at the previous measurement and is 0 now). That shrink is the frame's
+ * own resize at work — growing took the scrollbar away, the content got
+ * wider and so shorter — and taking it would bring the scrollbar back and
+ * the growth with it, over and over. Any other shrink is taken, whatever
+ * the content's own size did (a loading state that ended).
  */
 function createResizeDamper(): {
-  next(height: number, width: number): number | null
+  next(height: number, gutter: number): number | null
 } {
   let last: number | undefined
   let beforeLast: number | undefined
-  let lastWidth: number | undefined
+  let lastGutter = 0
   return {
-    next(height: number, width: number): number | null {
+    next(height: number, gutter: number): number | null {
       if (!Number.isFinite(height)) return null
       const rounded = Math.max(0, Math.ceil(height))
-      const widthChanged = lastWidth !== undefined && width !== lastWidth
-      lastWidth = width
+      const scrollbarWent = lastGutter > 0 && gutter === 0
+      lastGutter = gutter
       if (rounded === last) return null
       if (
-        widthChanged &&
+        scrollbarWent &&
         last !== undefined &&
         rounded < last &&
         rounded === beforeLast
