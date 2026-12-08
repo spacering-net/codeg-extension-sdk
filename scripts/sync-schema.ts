@@ -198,10 +198,79 @@ function mergeDefs(docs: Map<string, JsonObject>): JsonObject {
   return sorted
 }
 
+/** Keywords that say what a schema accepts; a schema with none of them
+ *  (`serde_json::Value`: only a description) accepts anything. */
+const SHAPE_KEYWORDS = [
+  "type",
+  "$ref",
+  "properties",
+  "items",
+  "prefixItems",
+  "enum",
+  "const",
+  "oneOf",
+  "anyOf",
+  "allOf",
+  "not",
+  "additionalProperties",
+  "patternProperties",
+  "tsType",
+]
+
+/** `unknown` for every schema that accepts anything: json-schema-to-typescript
+ *  would make it an object with an index signature, which rejects `null`,
+ *  strings and arrays the wire allows. */
+function anyAsUnknown(schema: unknown): unknown {
+  if (schema === true) return { tsType: "unknown" }
+  if (schema === null || typeof schema !== "object" || Array.isArray(schema)) {
+    return schema
+  }
+  const out: JsonObject = { ...(schema as JsonObject) }
+  for (const key of [
+    "properties",
+    "patternProperties",
+    "$defs",
+    "definitions",
+  ]) {
+    const map = out[key]
+    if (map !== null && typeof map === "object" && !Array.isArray(map)) {
+      out[key] = Object.fromEntries(
+        Object.entries(map as JsonObject).map(([name, sub]) => [
+          name,
+          anyAsUnknown(sub),
+        ])
+      ) as JsonObject
+    }
+  }
+  for (const key of [
+    "items",
+    "additionalProperties",
+    "not",
+    "contains",
+    "propertyNames",
+    "if",
+    "then",
+    "else",
+  ]) {
+    const sub = out[key]
+    if (sub !== null && typeof sub === "object") {
+      out[key] = anyAsUnknown(sub) as JsonObject
+    }
+  }
+  for (const key of ["oneOf", "anyOf", "allOf", "prefixItems"]) {
+    const list = out[key]
+    if (Array.isArray(list)) out[key] = list.map(anyAsUnknown) as JsonObject[]
+  }
+  if (!SHAPE_KEYWORDS.some((key) => key in out)) out.tsType = "unknown"
+  return out
+}
+
 async function generateTypes(defs: JsonObject): Promise<string> {
   const names = Object.keys(defs)
   const properties: JsonObject = {}
   for (const name of names) properties[name] = { $ref: `#/$defs/${name}` }
+  const named: JsonObject = {}
+  for (const name of names) named[name] = anyAsUnknown(defs[name]) as JsonObject
   const root = {
     title: "CodegWireTypes",
     description:
@@ -210,7 +279,7 @@ async function generateTypes(defs: JsonObject): Promise<string> {
     additionalProperties: false,
     properties,
     required: names,
-    $defs: defs,
+    $defs: named,
   }
   const text = await compile(root as never, "CodegWireTypes", {
     bannerComment: BANNER,
