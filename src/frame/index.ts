@@ -110,8 +110,8 @@ export interface FrameClient {
    * height (no `height: 100%` or `vh` sizes on it). Given an element, its
    * own height is followed. One shrink is held: straight back to the height
    * before the last growth, measured just after the document's vertical
-   * scrollbar went away and the content got wider — the frame's own growth
-   * removed it and the wider content got shorter, and taking that shrink would bring the scrollbar
+   * scrollbar went away while the frame is as tall as last asked — the
+   * frame's own growth removed it and the wider content got shorter, and taking that shrink would bring the scrollbar
    * back and the growth with it, over and over. The larger height stays
    * then (until the content changes again).
    */
@@ -374,7 +374,7 @@ export function connect(options?: ConnectOptions): Promise<FrameClient> {
           const next = damper.next(
             height(),
             scrollbarGutter(doc),
-            target.getBoundingClientRect().width
+            doc?.defaultView?.innerHeight ?? 0
           )
           if (next !== null) requestResize(next)
         }
@@ -514,32 +514,28 @@ function scrollbarGutter(doc: Document | undefined): number {
  * each new one (rounded up), except a repeat of the last, and except a
  * shrink straight back to the height before the last growth measured just
  * after the document's vertical scrollbar went away (`gutter` was above 0
- * at the previous measurement and is 0 now) and the content got wider
- * (`width`). That shrink is the frame's own resize at work — growing took
- * the scrollbar away, the content got wider and so shorter — and taking it
- * would bring the scrollbar back and the growth with it, over and over.
- * Any other shrink is taken: content that shrank by itself (a loading
- * state that ended, even one that took the scrollbar away by collapsing)
- * does not get wider.
+ * at the previous measurement and is 0 now) while the frame is as tall as
+ * that growth asked (`viewport`). That shrink is the frame's own resize at
+ * work — growing took the scrollbar away, the content reflowed shorter —
+ * and taking it would bring the scrollbar back and the growth with it,
+ * over and over. Any other shrink is taken: content that shrank by itself
+ * in a frame Codeg capped below the asked height (the collapse is what took
+ * the scrollbar away), or with no scrollbar change at all (a loading state
+ * that ended, whatever the content's own size did).
  */
 function createResizeDamper(): {
-  next(height: number, gutter: number, width: number): number | null
+  next(height: number, gutter: number, viewport: number): number | null
 } {
   let last: number | undefined
   let beforeLast: number | undefined
   let lastGutter = 0
-  let lastWidth: number | undefined
   return {
-    next(height: number, gutter: number, width: number): number | null {
+    next(height: number, gutter: number, viewport: number): number | null {
       if (!Number.isFinite(height)) return null
       const rounded = Math.max(0, Math.ceil(height))
       const reflowed =
-        lastGutter > 0 &&
-        gutter === 0 &&
-        lastWidth !== undefined &&
-        width > lastWidth
+        lastGutter > 0 && gutter === 0 && last !== undefined && viewport >= last
       lastGutter = gutter
-      lastWidth = width
       if (rounded === last) return null
       if (
         reflowed &&
