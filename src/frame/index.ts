@@ -108,9 +108,11 @@ export interface FrameClient {
    * `<body>` (its bottom edge plus its bottom margin), which, unlike the
    * root element, does not stretch to the iframe: keep it at its natural
    * height (no `height: 100%` or `vh` sizes on it). Given an element, its
-   * own height is followed. A shrink that would undo the growth just before
-   * it (a scrollbar appearing and going away) is skipped, so the height
-   * does not flip back and forth.
+   * own height is followed. A shrink straight back to the height before a
+   * growth within half a second is checked again once that half second is
+   * over (a short loading state passes then); if the frame and its content
+   * then resize each other back and forth (a scrollbar appearing and going
+   * away), the larger height is kept.
    */
   autoResize(element?: Element): Disposable
   /** Closes the port. */
@@ -367,19 +369,39 @@ export function connect(options?: ConnectOptions): Promise<FrameClient> {
         const height = (): number =>
           followsBody ? documentHeight(target, doc) : elementHeight(target)
         const damper = createResizeDamper()
-        const measure = (): void => {
-          const next = damper.next(height())
-          if (next !== undefined) requestResize(next)
+        let recheck: ReturnType<typeof setTimeout> | undefined
+        let disposed = false
+        const measure = (again = false): void => {
+          if (disposed) return
+          if (recheck !== undefined) {
+            clearTimeout(recheck)
+            recheck = undefined
+          }
+          const decision = damper.next(height(), again)
+          if (decision === null) return
+          if ("send" in decision) {
+            requestResize(decision.send)
+            return
+          }
+          recheck = setTimeout(() => {
+            recheck = undefined
+            measure(true)
+          }, decision.recheckIn)
+        }
+        const stop = (): void => {
+          disposed = true
+          if (recheck !== undefined) clearTimeout(recheck)
         }
         measure()
         if (typeof ResizeObserver === "undefined") {
-          return { dispose: () => undefined }
+          return { dispose: stop }
         }
-        const observer = new ResizeObserver(measure)
+        const observer = new ResizeObserver(() => measure())
         observer.observe(target)
         return {
           dispose(): void {
             observer.disconnect()
+            stop()
           },
         }
       },
@@ -491,42 +513,64 @@ function elementHeight(element: Element): number {
 }
 
 /**
- * How long after growing a shrink back to the height before is taken for
- * the growth's own echo (a scrollbar that appeared, then went away once the
- * frame grew) and skipped.
+ * How long after a growth a shrink straight back to the height before it is
+ * not taken at once but checked again when this time is over.
  */
 const RESIZE_BOUNCE_MS = 500
 
 /**
+ * How long after a re-checked shrink went through the same pair of heights
+ * flipping again counts as the frame and its content resizing each other
+ * (the larger height is kept then).
+ */
+const RESIZE_LOOP_MS = 2_000
+
+/** What {@link createResizeDamper} says about a measured height. */
+type ResizeDecision = { send: number } | { recheckIn: number } | null
+
+/**
  * Decides which measured heights {@link FrameClient.autoResize} asks for:
- * each new one (rounded up), except a repeat of the last, and except a
- * shrink straight back to the height before a growth within
- * `RESIZE_BOUNCE_MS` of it, which would otherwise make the frame and its
- * content resize each other back and forth.
+ * each new one (rounded up), except a repeat of the last. A shrink straight
+ * back to the height before a growth within `RESIZE_BOUNCE_MS` is held and
+ * measured again (`again`) when that time is over, which then takes it: a
+ * short loading state ends at the right height. If, soon after such a
+ * re-checked shrink, the same two heights flip again, the frame and its
+ * content are resizing each other (a scrollbar that comes and goes): the
+ * larger height stays, and nothing is re-checked.
  */
 function createResizeDamper(now: () => number = Date.now): {
-  next(height: number): number | undefined
+  next(height: number, again: boolean): ResizeDecision
 } {
   let last: number | undefined
   let beforeLast: number | undefined
   let grewAt = Number.NEGATIVE_INFINITY
+  let rechecked: { low: number; high: number; at: number } | undefined
   return {
-    next(height: number): number | undefined {
-      if (!Number.isFinite(height)) return undefined
+    next(height: number, again: boolean): ResizeDecision {
+      if (!Number.isFinite(height)) return null
       const rounded = Math.max(0, Math.ceil(height))
-      if (rounded === last) return undefined
-      if (
-        last !== undefined &&
-        rounded < last &&
-        rounded === beforeLast &&
-        now() - grewAt < RESIZE_BOUNCE_MS
-      ) {
-        return undefined
+      if (rounded === last) return null
+      const time = now()
+      const back =
+        last !== undefined && rounded < last && rounded === beforeLast
+      if (back && last !== undefined) {
+        const looping =
+          rechecked !== undefined &&
+          rechecked.low === rounded &&
+          rechecked.high === last &&
+          time - rechecked.at < RESIZE_LOOP_MS
+        if (again) {
+          rechecked = { low: rounded, high: last, at: time }
+        } else if (looping) {
+          return null
+        } else if (time - grewAt < RESIZE_BOUNCE_MS) {
+          return { recheckIn: RESIZE_BOUNCE_MS - (time - grewAt) }
+        }
       }
-      if (last !== undefined && rounded > last) grewAt = now()
+      if (last !== undefined && rounded > last) grewAt = time
       beforeLast = last
       last = rounded
-      return rounded
+      return { send: rounded }
     },
   }
 }

@@ -165,15 +165,16 @@ export interface TestHost {
     options?: TestRequestOptions
   ): Promise<unknown>
   /**
-   * Sends a mount point request (`contrib/request`), e.g.
-   * `requestContrib("slashCommand", "issue", { conversationId: "12", … })`.
+   * Sends a mount point request (`contrib/request`) with the kind's input,
+   * e.g. `requestContrib("slashCommand", "issue", { args: "", draft: "/issue" })`
+   * (`usageReport`: `{}`).
    * The answer is what the handler returned; Codeg's schema check of it is
    * not run here.
    */
   requestContrib<K extends ContribKind>(
     kind: K,
     id: string,
-    input?: ContribKinds[K]["input"],
+    input: ContribKinds[K]["input"],
     options?: TestRequestOptions
   ): Promise<ContribKinds[K]["result"]>
   /** Runs a settings migration (`settings/migrate`); load with `mode: "migrate"`. */
@@ -639,7 +640,7 @@ export function createTestHost(options?: TestHostOptions): TestHost {
     async requestContrib<K extends ContribKind>(
       kind: K,
       id: string,
-      input?: ContribKinds[K]["input"],
+      input: ContribKinds[K]["input"],
       given?: TestRequestOptions
     ): Promise<ContribKinds[K]["result"]> {
       loaded()

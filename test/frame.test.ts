@@ -292,8 +292,8 @@ describe("frame bridge", () => {
     )
   })
 
-  it("autoResize follows the body both ways and skips a scrollbar bounce", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] })
+  it("autoResize follows the body both ways, rechecks a quick shrink, and stops a resize loop", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] })
     vi.setSystemTime(1_000_000)
     const callbacks: ResizeObserverCallback[] = []
     const observed: unknown[] = []
@@ -361,27 +361,35 @@ describe("frame bridge", () => {
     expect(observed).toEqual([body])
     expect(await heights(1)).toEqual([128])
 
-    // The content got shorter: so does the frame.
+    // The content got shorter: so does the frame. The same height again
+    // asks for nothing.
     bottom = 40
+    fire()
     fire()
     expect(await heights(2)).toEqual([128, 48])
-    // The same height again asks for nothing.
-    fire()
 
-    // It grew, then went straight back within the bounce window (a
-    // scrollbar that came and went): the shrink is skipped.
+    // A short loading state: taller, then straight back within half a
+    // second. The shrink is held (the marker shows nothing came between)…
     bottom = 60
     fire()
+    vi.advanceTimersByTime(100)
     bottom = 40
-    vi.setSystemTime(1_000_100)
     fire()
     client.requestResize(999)
     expect(await heights(4)).toEqual([128, 48, 68, 999])
-
-    // Later, the same shrink goes through.
-    vi.setSystemTime(1_001_000)
-    fire()
+    // …and taken when the half second is over, with no observer callback.
+    vi.advanceTimersByTime(400)
     expect(await heights(5)).toEqual([128, 48, 68, 999, 48])
+
+    // Right after, the same two heights flip again (the frame and its
+    // content resizing each other): the larger one stays, for good.
+    bottom = 60
+    fire()
+    bottom = 40
+    fire()
+    vi.advanceTimersByTime(5_000)
+    client.requestResize(777)
+    expect(await heights(7)).toEqual([128, 48, 68, 999, 48, 68, 777])
 
     resize.dispose()
     expect(disconnected).toBe(1)
@@ -393,7 +401,7 @@ describe("frame bridge", () => {
     } as unknown as Element
     client.autoResize(element)
     expect(observed.at(-1)).toBe(element)
-    expect(await heights(6)).toEqual([128, 48, 68, 999, 48, 50])
+    expect(await heights(8)).toEqual([128, 48, 68, 999, 48, 68, 777, 50])
   })
 
   it("applyTheme sets the CSS variables and the dark class", () => {

@@ -942,7 +942,17 @@ export function createRuntime(
         `no handler is registered for \`${kind}\` of \`${id}\``
       )
     }
-    return handler(raw.input, { signal, kind: kind as ContribKind, id })
+    // Every kind's input is an object; `usageReport`'s has no fields, so
+    // an absent one is the empty object.
+    const input =
+      raw.input === undefined && kind === "usageReport" ? {} : raw.input
+    if (!isObject(input)) {
+      throw new CodegError(
+        ErrorCode.InvalidParams,
+        `\`contrib/request\` \`${kind}\` needs an input object`
+      )
+    }
+    return handler(input, { signal, kind: kind as ContribKind, id })
   })
 
   connection.onRequest(

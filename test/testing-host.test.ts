@@ -8,6 +8,7 @@ import {
   type Codeg,
   type InitializeParams,
   type PromptBeforeInput,
+  type SlashCommandInput,
 } from "../src/index.js"
 import { createTestHost } from "../src/testing/index.js"
 
@@ -199,6 +200,28 @@ describe("testing host", () => {
     await expect(
       host.requestContrib("slashCommand", "issue", { args: "", draft: "/" })
     ).rejects.toMatchObject({ code: ErrorCode.NotFound })
+    // An input is required (the handler would read it); `usageReport` has
+    // none to give, so an absent one is `{}`.
+    codeg().contrib.handle("slashCommand", "issue", () => ({ kind: "clear" }))
+    await expect(
+      host.requestContrib(
+        "slashCommand",
+        "issue",
+        undefined as unknown as SlashCommandInput
+      )
+    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams })
+    codeg().contrib.handle(
+      "usageReport",
+      "quota",
+      (input) =>
+        ({
+          accounts: [],
+          echo: input,
+        }) as never
+    )
+    await expect(
+      host.requestContrib("usageReport", "quota", undefined as never)
+    ).resolves.toMatchObject({ echo: {} })
     // The handshake lists no contrib handlers.
     expect(host.initializeResult).toEqual({ handlers: {} })
     expect(() =>
