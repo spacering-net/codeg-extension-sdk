@@ -1,7 +1,7 @@
 {
   "repo": "/Users/xggz/work/ext-integration",
-  "ref": "290bf62ce048e76841993ff8e86eb363d2000b53",
-  "commit": "290bf62ce048e76841993ff8e86eb363d2000b53",
+  "ref": "6dbdc39c87a75d546ca15911149c5c5d990d5515",
+  "commit": "6dbdc39c87a75d546ca15911149c5c5d990d5515",
   "schemaDir": "src-tauri/crates/codeg-extension/schema",
   "files": [
     "README.md",
@@ -24,6 +24,7 @@
     "samples/manifest-full.json",
     "samples/manifest-minimal.json",
     "samples/manifest-native.json",
+    "samples/manifest-phase2.json",
     "samples/manifest-theme.json",
     "samples/protocol-cancel.json",
     "samples/protocol-command-invoke.json",

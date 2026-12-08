@@ -6,6 +6,8 @@ import type { CallOptions } from "../call-options.js"
 import type {
   AddTaskNoteParams,
   AgentList,
+  AppendTimelineItemParams,
+  AppendTimelineItemResult,
   Automation,
   AutomationList,
   CancelConversationParams,
@@ -40,6 +42,7 @@ import type {
   NavBadgeUpdate,
   OpenPanelParams,
   PanelPost,
+  RemoveTimelineItemParams,
   RespondPermissionParams,
   RespondPermissionResult,
   RunAutomationParams,
@@ -100,6 +103,16 @@ export interface ConversationsApi {
     params: CancelConversationParams,
     options?: CallOptions
   ): Promise<CancelConversationResult>
+  /** Adds one of the extension's own items to a conversation's timeline, or replaces its data. (`conversations/appendTimelineItem`, needs `timeline:write`, process only, not while handling a hook) */
+  appendTimelineItem(
+    params: AppendTimelineItemParams,
+    options?: CallOptions
+  ): Promise<AppendTimelineItemResult>
+  /** Removes one of the extension's own items from a conversation's timeline. (`conversations/removeTimelineItem`, needs `timeline:write`, process only, not while handling a hook) */
+  removeTimelineItem(
+    params: RemoveTimelineItemParams,
+    options?: CallOptions
+  ): Promise<DeleteResult>
 }
 
 /** The `permissions/*` host methods. */

@@ -5,6 +5,8 @@
 import type {
   AddTaskNoteParams,
   AgentList,
+  AppendTimelineItemParams,
+  AppendTimelineItemResult,
   Automation,
   AutomationList,
   AutomationRunFinishedEvent,
@@ -19,6 +21,9 @@ import type {
   ContribRequestParams,
   Conversation,
   ConversationChangedEvent,
+  ConversationCreateInput,
+  ConversationCreateOutput,
+  ConversationCreatedEvent,
   ConversationList,
   CreateAutomationParams,
   CreateConversationParams,
@@ -68,6 +73,7 @@ import type {
   PermissionResolvedEvent,
   PromptBeforeInput,
   PromptBeforeOutput,
+  RemoveTimelineItemParams,
   RespondPermissionParams,
   RespondPermissionResult,
   RunAutomationParams,
@@ -105,10 +111,16 @@ import type {
   TurnCompletedEvent,
   UsageSummary,
   UsageSummaryParams,
+  WorkspaceEvent,
+  WorkspaceOpenInput,
+  WorkspaceOpenOutput,
+  WorktreeCreateInput,
+  WorktreeCreateOutput,
+  WorktreeEvent,
 } from "./types.js"
 
 /** The host API version this SDK was generated for. */
-export const API_VERSION = { major: 1, minor: 0 } as const
+export const API_VERSION = { major: 1, minor: 1 } as const
 
 /** Where a host method may be called from: the extension's process, or one of its iframe panels. */
 export type CallSurface = "process" | "frame"
@@ -592,6 +604,30 @@ export const HOST_METHODS = [
     surfaces: ["process"],
     since: 0,
   },
+  {
+    name: "conversations/appendTimelineItem",
+    kind: "request",
+    summary:
+      "Adds one of the extension's own items to a conversation's timeline, or replaces its data.",
+    capability: "timeline:write",
+    sideEffects: true,
+    allowedInHook: false,
+    allowedInMigration: false,
+    surfaces: ["process"],
+    since: 1,
+  },
+  {
+    name: "conversations/removeTimelineItem",
+    kind: "request",
+    summary:
+      "Removes one of the extension's own items from a conversation's timeline.",
+    capability: "timeline:write",
+    sideEffects: true,
+    allowedInHook: false,
+    allowedInMigration: false,
+    surfaces: ["process"],
+    since: 1,
+  },
 ] as const satisfies readonly HostMethodSpec[]
 
 /** Params and result of every host method, by name. */
@@ -786,6 +822,16 @@ export interface HostMethods {
     params: LogParams
     result: null
   }
+  "conversations/appendTimelineItem": {
+    kind: "request"
+    params: AppendTimelineItemParams
+    result: AppendTimelineItemResult
+  }
+  "conversations/removeTimelineItem": {
+    kind: "request"
+    params: RemoveTimelineItemParams
+    result: DeleteResult
+  }
 }
 
 /** The name of a host method. */
@@ -957,6 +1003,21 @@ export interface HookMap {
     input: HostToolBeforeInput
     output: HostToolBeforeOutput
   }
+  "worktree.create.before": {
+    capability: "hooks:workspace"
+    input: WorktreeCreateInput
+    output: WorktreeCreateOutput
+  }
+  "workspace.open.before": {
+    capability: "hooks:workspace"
+    input: WorkspaceOpenInput
+    output: WorkspaceOpenOutput
+  }
+  "conversation.create.before": {
+    capability: "hooks:workspace"
+    input: ConversationCreateInput
+    output: ConversationCreateOutput
+  }
 }
 
 /** The hooks and the capability each needs. */
@@ -965,6 +1026,9 @@ export const HOOKS = [
   { event: "prompt.before", capability: "hooks:prompt" },
   { event: "permission.request", capability: "hooks:permission" },
   { event: "hostTool.before", capability: "hooks:hostTool" },
+  { event: "worktree.create.before", capability: "hooks:workspace" },
+  { event: "workspace.open.before", capability: "hooks:workspace" },
+  { event: "conversation.create.before", capability: "hooks:workspace" },
 ] as const
 
 /** The payload of every event, by name. */
@@ -983,6 +1047,12 @@ export interface EventMap {
   "git.committed": GitCommittedEvent
   "git.pushed": GitPushedEvent
   "conversation.changed": ConversationChangedEvent
+  "workspace.opened": WorkspaceEvent
+  "workspace.closed": WorkspaceEvent
+  "workspace.archived": WorkspaceEvent
+  "worktree.created": WorktreeEvent
+  "worktree.archived": WorktreeEvent
+  "conversation.created": ConversationCreatedEvent
 }
 
 /** The events and the capability each needs. */
@@ -1001,6 +1071,12 @@ export const EVENTS = [
   { event: "git.committed", capability: "events:git" },
   { event: "git.pushed", capability: "events:git" },
   { event: "conversation.changed", capability: "events:conversation" },
+  { event: "workspace.opened", capability: "events:workspace" },
+  { event: "workspace.closed", capability: "events:workspace" },
+  { event: "workspace.archived", capability: "events:workspace" },
+  { event: "worktree.created", capability: "events:workspace" },
+  { event: "worktree.archived", capability: "events:workspace" },
+  { event: "conversation.created", capability: "events:workspace" },
 ] as const
 
 /** The iframe bridge's constants. */
