@@ -51,9 +51,7 @@ export type BinaryArtifact = {
    */
   url?: string
 } & BinaryArtifact1
-export type BinaryArtifact1 = {
-  [k: string]: unknown
-}
+export type BinaryArtifact1 = unknown
 /**
  * A file in the package: a relative path with `/` separators, no `.` or `..` segments, usable as a file name on every platform.
  *
@@ -1640,9 +1638,7 @@ export interface CommandInvokeParams {
   /**
    * Arguments, when the caller passed any.
    */
-  args?: {
-    [k: string]: unknown
-  }
+  args?: unknown
 }
 /**
  * One of the extension's commands, with arguments.
@@ -1658,9 +1654,7 @@ export interface CommandRef {
   /**
    * Arguments passed to `command/invoke`.
    */
-  args?: {
-    [k: string]: unknown
-  }
+  args?: unknown
 }
 /**
  * Params of `contrib/request`: the single entry point of the second phase's
@@ -1682,9 +1676,7 @@ export interface ContribRequestParams {
   /**
    * The request's input.
    */
-  input?: {
-    [k: string]: unknown
-  }
+  input?: unknown
 }
 /**
  * Everything an extension contributes. Every key is optional.
@@ -1799,9 +1791,7 @@ export interface SettingField {
   /**
    * The value when none is stored. Not allowed on secret fields.
    */
-  default?: {
-    [k: string]: unknown
-  }
+  default?: unknown
   /**
    * The only values allowed, shown as a choice.
    */
@@ -1857,15 +1847,11 @@ export interface ToolContribution {
   /**
    * JSON Schema of the input: an object schema (`"type": "object"`).
    */
-  input: {
-    [k: string]: unknown
-  }
+  input: unknown
   /**
    * JSON Schema of the structured output: an object schema.
    */
-  output?: {
-    [k: string]: unknown
-  }
+  output?: unknown
 }
 /**
  * Text by locale, e.g. {"en": "Board", "zh-CN": "看板"}. Shown in the current language, else `en`, else the first entry.
@@ -2458,9 +2444,7 @@ export interface ExtError {
   /**
    * Structured detail, where the failing method documents one.
    */
-  data?: {
-    [k: string]: unknown
-  }
+  data?: unknown
 }
 /**
  * Payload of `session.started` and `session.closed`: an agent session of a
@@ -2595,9 +2579,7 @@ export interface ToolCalledEvent {
    * than 16 KB this is instead a string holding the first 16 KB of that
    * text, and `rawInputTruncated` is `true`.
    */
-  rawInput?: {
-    [k: string]: unknown
-  }
+  rawInput?: unknown
   /**
    * Whether `rawInput` was cut.
    */
@@ -2650,9 +2632,7 @@ export interface ToolUpdatedEvent {
   /**
    * Its new input; cut like `tool.called`'s.
    */
-  rawInput?: {
-    [k: string]: unknown
-  }
+  rawInput?: unknown
   /**
    * Whether `rawInput` was cut.
    */
@@ -2715,9 +2695,7 @@ export interface PermissionToolCall {
    * larger than 1 MB this is instead a string holding the first 1 MB of
    * that text, and `rawInputTruncated` is `true`.
    */
-  rawInput?: {
-    [k: string]: unknown
-  }
+  rawInput?: unknown
   /**
    * Whether `rawInput` was cut. A truncated request can be rejected by an
    * extension but not allowed.
@@ -3098,9 +3076,7 @@ export interface FrameRequestParams {
   /**
    * The request's input.
    */
-  input?: {
-    [k: string]: unknown
-  }
+  input?: unknown
 }
 /**
  * Params of `frame/resize`: the height the frame's content needs.
@@ -3633,9 +3609,7 @@ export interface PermissionToolCall1 {
    * larger than 1 MB this is instead a string holding the first 1 MB of
    * that text, and `rawInputTruncated` is `true`.
    */
-  rawInput?: {
-    [k: string]: unknown
-  }
+  rawInput?: unknown
   /**
    * Whether `rawInput` was cut. A truncated request can be rejected by an
    * extension but not allowed.
@@ -4036,9 +4010,7 @@ export interface LogParams {
   /**
    * Structured detail, logged as JSON next to the message.
    */
-  data?: {
-    [k: string]: unknown
-  }
+  data?: unknown
 }
 /**
  * The extension manifest, `codeg-extension.json`.
@@ -4227,9 +4199,7 @@ export interface Request {
   /**
    * The params: an object; may be left out when the method takes none.
    */
-  params?: {
-    [k: string]: unknown
-  }
+  params?: unknown
 }
 /**
  * A notification: a call without an `id`, which gets no response.
@@ -4249,9 +4219,7 @@ export interface Notification {
   /**
    * The params: an object; may be left out when the method takes none.
    */
-  params?: {
-    [k: string]: unknown
-  }
+  params?: unknown
 }
 /**
  * One page of `conversations/messages`.
@@ -4397,9 +4365,7 @@ export interface PanelRequestParams {
   /**
    * The request's input.
    */
-  input?: {
-    [k: string]: unknown
-  }
+  input?: unknown
   /**
    * Where the panel is shown.
    */
@@ -4434,9 +4400,7 @@ export interface PermissionToolCall2 {
    * larger than 1 MB this is instead a string holding the first 1 MB of
    * that text, and `rawInputTruncated` is `true`.
    */
-  rawInput?: {
-    [k: string]: unknown
-  }
+  rawInput?: unknown
   /**
    * Whether `rawInput` was cut. A truncated request can be rejected by an
    * extension but not allowed.
@@ -4711,9 +4675,7 @@ export interface StorageGetResult {
   /**
    * The value, when found.
    */
-  value?: {
-    [k: string]: unknown
-  }
+  value?: unknown
 }
 /**
  * Params of `storage/keys`.
@@ -4755,9 +4717,7 @@ export interface StorageSetParams {
   /**
    * Any JSON value, at most 256 KB as JSON text.
    */
-  value: {
-    [k: string]: unknown
-  }
+  value: unknown
 }
 /**
  * Params of `notify/system`.
@@ -4957,9 +4917,7 @@ export interface ToolCallParams {
    * The input the agent sent; it matches the tool's declared input
    * schema.
    */
-  input: {
-    [k: string]: unknown
-  }
+  input: unknown
   /**
    * The calling agent's conversation, when known.
    */
