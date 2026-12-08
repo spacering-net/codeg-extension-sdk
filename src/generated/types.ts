@@ -241,16 +241,6 @@ export type ConversationChangeKind = "updated" | "statusChanged" | "deleted"
 export type ConversationStatus =
   "inProgress" | "pendingReview" | "completed" | "cancelled"
 /**
- * What kind of conversation is being created.
- *
- * Values may be added in a later minor version: treat an unknown one as
- * `regular`.
- *
- * This interface was referenced by `CodegWireTypes`'s JSON-Schema
- * via the `definition` "ConversationCreateKind".
- */
-export type ConversationCreateKind = "regular" | "delegation"
-/**
  * Who started what a hook is about.
  *
  * This interface was referenced by `CodegWireTypes`'s JSON-Schema
@@ -285,6 +275,16 @@ export type Origin =
       instance: string
       kind: "extension"
     }
+/**
+ * What kind of conversation is being created.
+ *
+ * Values may be added in a later minor version: treat an unknown one as
+ * `regular`.
+ *
+ * This interface was referenced by `CodegWireTypes`'s JSON-Schema
+ * via the `definition` "ConversationCreateKind".
+ */
+export type ConversationCreateKind = "regular" | "delegation"
 /**
  * What kind of conversation it is.
  *
@@ -3035,6 +3035,13 @@ export interface ConversationChangedEvent {
 /**
  * The input of `conversation.create.before`: a conversation Codeg is about
  * to save, including one created automatically when a prompt is sent.
+ * Asked for every new conversation, whoever starts it, as
+ * `conversation.created` reports them: the UI (an ask, a chat and a check
+ * of a message included), an automation, a board task, an IM chat channel,
+ * a personal assistant's session, `codeg-cli run`, an extension, a
+ * delegated child. Not asked: a row Codeg splits off an existing
+ * conversation to keep its history, and conversations imported from an
+ * agent's history.
  *
  * This interface was referenced by `CodegWireTypes`'s JSON-Schema
  * via the `definition` "ConversationCreateInput".
@@ -3061,6 +3068,15 @@ export interface ConversationCreateInput {
    * created by sending a prompt is titled from the prompt).
    */
   title?: string | null
+  /**
+   * Who creates it, when known: the same as the `origin` of the
+   * `conversation.created` that follows (an IM chat channel's is
+   * `chatChannel`, an ask `user`, a personal assistant's session
+   * `assistant`, `codeg-cli run` `cli`, an automation `automation`, an
+   * extension `extension`; a prompt sent without a conversation, its
+   * sender's).
+   */
+  origin?: Origin | null
 }
 /**
  * One extension's answer to `conversation.create.before`: `{}` keeps the

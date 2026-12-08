@@ -1,7 +1,7 @@
 {
   "repo": "/Users/xggz/work/ext-integration",
-  "ref": "6dbdc39c87a75d546ca15911149c5c5d990d5515",
-  "commit": "6dbdc39c87a75d546ca15911149c5c5d990d5515",
+  "ref": "9555f56696e6b753800ca13404664092ae66fb42",
+  "commit": "9555f56696e6b753800ca13404664092ae66fb42",
   "schemaDir": "src-tauri/crates/codeg-extension/schema",
   "files": [
     "README.md",

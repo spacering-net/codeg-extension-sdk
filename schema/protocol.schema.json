@@ -966,13 +966,24 @@
             "null"
           ],
           "description": "The title Codeg would give it, if it has one yet (a conversation\ncreated by sending a prompt is titled from the prompt)."
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Origin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who creates it, when known: the same as the `origin` of the\n`conversation.created` that follows (an IM chat channel's is\n`chatChannel`, an ask `user`, a personal assistant's session\n`assistant`, `codeg-cli run` `cli`, an automation `automation`, an\nextension `extension`; a prompt sent without a conversation, its\nsender's)."
         }
       },
       "required": [
         "agent",
         "kind"
       ],
-      "description": "The input of `conversation.create.before`: a conversation Codeg is about\nto save, including one created automatically when a prompt is sent."
+      "description": "The input of `conversation.create.before`: a conversation Codeg is about\nto save, including one created automatically when a prompt is sent.\nAsked for every new conversation, whoever starts it, as\n`conversation.created` reports them: the UI (an ask, a chat and a check\nof a message included), an automation, a board task, an IM chat channel,\na personal assistant's session, `codeg-cli run`, an extension, a\ndelegated child. Not asked: a row Codeg splits off an existing\nconversation to keep its history, and conversations imported from an\nagent's history."
     },
     "ConversationCreateKind": {
       "oneOf": [
