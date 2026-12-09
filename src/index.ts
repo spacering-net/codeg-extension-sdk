@@ -1,5 +1,5 @@
 /**
- * `@codeg/extension`: the process side of a Codeg extension.
+ * `@spacering-net/codeg-extension`: the process side of a Codeg extension.
  *
  * The entry module default-exports `defineExtension({ activate, deactivate })`;
  * `activate` receives the {@link Codeg} object with the host API by namespace

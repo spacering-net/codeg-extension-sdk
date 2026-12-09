@@ -1,13 +1,13 @@
-# @codeg/extension
+# @spacering-net/codeg-extension
 
 The SDK for writing [Codeg](https://codeg.ai) extensions.
 
 | Import                     | Runs in                           | What                                                                                                                                                                                                          |
 | -------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@codeg/extension`         | the extension process (Node ≥ 20) | `defineExtension`, the `codeg` object (host API by namespace, hooks, events, commands, panels, tools, mount points, status bar, nav badge, settings, storage, secrets, log), errors, the generated wire types |
-| `@codeg/extension/frame`   | an iframe panel (browser)         | the bridge to Codeg: handshake, `request(name, input)`, host API calls a frame may make, context updates, resize                                                                                              |
-| `@codeg/extension/spec`    | anywhere                          | json-render panel spec types and builders, Codeg's panel actions (`codeg.request`, `codeg.openConversation`, …)                                                                                               |
-| `@codeg/extension/testing` | tests                             | `createTestHost()`: a fake Codeg that runs hooks, events, commands, panel requests and tools, fakes host methods and records calls                                                                            |
+| `@spacering-net/codeg-extension`         | the extension process (Node ≥ 20) | `defineExtension`, the `codeg` object (host API by namespace, hooks, events, commands, panels, tools, mount points, status bar, nav badge, settings, storage, secrets, log), errors, the generated wire types |
+| `@spacering-net/codeg-extension/frame`   | an iframe panel (browser)         | the bridge to Codeg: handshake, `request(name, input)`, host API calls a frame may make, context updates, resize                                                                                              |
+| `@spacering-net/codeg-extension/spec`    | anywhere                          | json-render panel spec types and builders, Codeg's panel actions (`codeg.request`, `codeg.openConversation`, …)                                                                                               |
+| `@spacering-net/codeg-extension/testing` | tests                             | `createTestHost()`: a fake Codeg that runs hooks, events, commands, panel requests and tools, fakes host methods and records calls                                                                            |
 
 Documentation lives in the Codeg docs, under "Extensions".
 
@@ -17,7 +17,7 @@ Documentation lives in the Codeg docs, under "Extensions".
 
 ```ts
 // src/index.ts, bundled to dist/index.js (the manifest's runtime.main)
-import { defineExtension } from "@codeg/extension"
+import { defineExtension } from "@spacering-net/codeg-extension"
 
 export default defineExtension({
   activate(codeg) {
@@ -73,7 +73,7 @@ with a `CodegError` whose `code` is one of `ErrorCode` (`CapabilityDenied`,
 
 ```ts
 import { describe, expect, it } from "vitest"
-import { createTestHost } from "@codeg/extension/testing"
+import { createTestHost } from "@spacering-net/codeg-extension/testing"
 import extension from "../src/index.js"
 
 describe("command guard", () => {
@@ -104,7 +104,7 @@ other method with `host.mock(method, valueOrFunction)`, and check calls with
 
 ```ts
 // A declarative panel's spec, built in the process and pushed to Codeg.
-import { element, item, request, spec, state } from "@codeg/extension/spec"
+import { element, item, request, spec, state } from "@spacering-net/codeg-extension/spec"
 
 const board = spec("list", {
   list: { ...element("Stack", {}, ["row"]), repeat: { statePath: "/issues" } },
@@ -118,7 +118,7 @@ codeg.panels.post("board", { spec: board, state: { "/issues": [] } })
 
 ```ts
 // An iframe panel (ui: "frame"), bundled into the panel's HTML.
-import { connect } from "@codeg/extension/frame"
+import { connect } from "@spacering-net/codeg-extension/frame"
 
 const codeg = await connect()
 const issues = await codeg.request("list", { project: "PROJ" })
@@ -157,12 +157,12 @@ codeg.contrib.handle("attachmentSearch", "jira", async (input) => ({
 ## Package layout
 
 ```
-src/index.ts             @codeg/extension
+src/index.ts             @spacering-net/codeg-extension
 src/extension.ts         defineExtension and the codeg object's types
 src/errors.ts            CodegError, ErrorCode
-src/frame/index.ts       @codeg/extension/frame
-src/spec/index.ts        @codeg/extension/spec
-src/testing/index.ts     @codeg/extension/testing
+src/frame/index.ts       @spacering-net/codeg-extension/frame
+src/spec/index.ts        @spacering-net/codeg-extension/spec
+src/testing/index.ts     @spacering-net/codeg-extension/testing
 src/internal/            the JSON-RPC connection and runtime (not exported)
 src/generated/           generated from Codeg's schemas: never edit
   types.ts               every wire type (named as in Codeg's Rust source)

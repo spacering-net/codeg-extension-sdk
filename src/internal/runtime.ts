@@ -55,7 +55,7 @@ import { lineChannel, stdioTransport } from "./stdio.js"
  * the {@link Codeg} object whose host methods become requests on the
  * connection.
  *
- * Shared with `@codeg/extension/testing`, which drives it over an in-memory
+ * Shared with `@spacering-net/codeg-extension/testing`, which drives it over an in-memory
  * connection.
  */
 export interface ExtensionRuntime {

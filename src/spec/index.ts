@@ -1,5 +1,5 @@
 /**
- * `@codeg/extension/spec`: types and helpers for declarative panels
+ * `@spacering-net/codeg-extension/spec`: types and helpers for declarative panels
  * (`ui: "declarative"`), which Codeg renders with json-render 0.21.
  *
  * A spec is a flat map of elements and the key of the root one, optionally

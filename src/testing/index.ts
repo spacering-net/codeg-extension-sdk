@@ -1,9 +1,9 @@
 /**
- * `@codeg/extension/testing`: run an extension against a fake Codeg, without
+ * `@spacering-net/codeg-extension/testing`: run an extension against a fake Codeg, without
  * starting Codeg.
  *
  * ```ts
- * import { createTestHost } from "@codeg/extension/testing"
+ * import { createTestHost } from "@spacering-net/codeg-extension/testing"
  * import extension from "../src/index.js"
  *
  * const host = createTestHost({ grantedCapabilities: ["hooks:prompt"] })

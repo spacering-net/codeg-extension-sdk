@@ -1,6 +1,6 @@
 {
-  "name": "@codeg/extension",
-  "version": "1.0.0-alpha.0",
+  "name": "@spacering-net/codeg-extension",
+  "version": "1.0.0",
   "description": "SDK for Codeg extensions: the process-side client, the iframe panel bridge, panel spec helpers and a test host",
   "license": "MIT",
   "type": "module",

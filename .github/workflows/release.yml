@@ -1,8 +1,8 @@
 name: Release
 
-# Publishes @codeg/extension to npm when a version tag (v1.2.3) is pushed.
+# Publishes @spacering-net/codeg-extension to npm when a version tag (v1.2.3) is pushed.
 # Needs the NPM_TOKEN repository secret (an npm automation token of the
-# @codeg organization).
+# @spacering-net organization).
 
 on:
   push:

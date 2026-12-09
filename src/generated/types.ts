@@ -762,7 +762,7 @@ export type PackageVersion = string
  * One of Codeg's actions a declarative panel's element can bind
  * (`on: {press: {action: "codeg.openUrl", params: {url: …}}}`), next to
  * json-render's own (`setState`, …). The names and params are the SDK's
- * `HostAction` (`@codeg/extension/spec`). Params may read `$state` or
+ * `HostAction` (`@spacering-net/codeg-extension/spec`). Params may read `$state` or
  * `$item`; Codeg checks them after they are resolved. An action that is not
  * one of these is left to json-render.
  *

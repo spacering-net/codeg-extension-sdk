@@ -1,5 +1,5 @@
 /**
- * `@codeg/extension/frame`: the iframe side of an iframe panel
+ * `@spacering-net/codeg-extension/frame`: the iframe side of an iframe panel
  * (`ui: "frame"`).
  *
  * Codeg loads the panel's HTML into a sandboxed `srcdoc` iframe and injects

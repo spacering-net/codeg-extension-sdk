@@ -457,7 +457,7 @@ export interface Extension {
    * Runs the extension over a transport (stdin/stdout by default); resolves
    * when Codeg ends the process. `defineExtension` calls this by itself when
    * the module runs as an extension process; tests use
-   * `@codeg/extension/testing` instead.
+   * `@spacering-net/codeg-extension/testing` instead.
    */
   run(options?: RunOptions): Promise<void>
 }
@@ -489,7 +489,7 @@ export const EXTENSION_DATA_DIR_ENV = "CODEG_EXTENSION_DATA_DIR"
  * Defines an extension. Use it as the entry module's default export:
  *
  * ```ts
- * import { defineExtension } from "@codeg/extension"
+ * import { defineExtension } from "@spacering-net/codeg-extension"
  *
  * export default defineExtension({
  *   activate(codeg) {
