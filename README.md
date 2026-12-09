@@ -176,8 +176,8 @@ scripts/sync-schema.ts   the generator
 ## Keeping in sync with Codeg
 
 Codeg commits its extension contract under
-`src-tauri/crates/codeg-extension/schema/`. This package pins one Codeg
-commit or tag:
+`src-tauri/crates/codeg-extension/schema/` and tags each released contract
+`ext-contract-v<N>`. This package pins one Codeg tag (or commit):
 
 ```bash
 pnpm run sync-schema --repo /path/to/codeg --ref <tag or commit>          # update schema/ and src/generated/
@@ -187,7 +187,7 @@ pnpm run sync-schema --repo /path/to/codeg --ref <tag or commit> --check  # veri
 The script reads with `git show <commit>:…`, so the checkout's working tree
 does not matter. It copies every `*.schema.json`, the test vectors and the
 protocol and frame samples into `schema/`, regenerates `src/generated/`, and
-records the commit in `schema/SOURCE.json`.
+records Codeg's repository, the ref and its commit in `schema/SOURCE.json`.
 
 Versions: the SDK's major version is the host API major version (`api: 1`);
 its minor version follows the method table's `since`.

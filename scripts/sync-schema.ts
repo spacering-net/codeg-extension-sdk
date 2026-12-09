@@ -16,7 +16,7 @@
  *    - `meta.ts`: the method table, protocol methods, hooks, events, error
  *      codes and frame constants (the `x-codeg-*` sections);
  *    - `host-api.ts`: one interface per host API namespace.
- * 3. Writes `schema/SOURCE.json` (`ref`, `commit`).
+ * 3. Writes `schema/SOURCE.json` (Codeg's repository, `ref`, `commit`).
  *
  * With `--check` nothing is written: the script exits 1 when any of these
  * files differs from what it would write (CI, and the checkpoint scripts).
@@ -47,6 +47,12 @@ type JsonObject = { [key: string]: Json }
 /** This package's root: where `schema/` and `src/generated/` are written. */
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const SCHEMA_DIR = "src-tauri/crates/codeg-extension/schema"
+/**
+ * Where the contract comes from, as `schema/SOURCE.json` records it. The
+ * checkout given with `--repo` is only where the git objects are read: its
+ * path is this machine's, and `schema/` ships in the package.
+ */
+const CODEG_REPOSITORY = "https://github.com/spacering-net/codeg"
 /** The schemas the TypeScript is generated from (frontend.schema.json is copied, not used). */
 const TYPE_SOURCES = [
   "manifest.schema.json",
@@ -759,7 +765,7 @@ export async function syncSchema(options: SyncSchemaOptions): Promise<number> {
     }
   }
   const source = {
-    repo: args.repo,
+    repo: CODEG_REPOSITORY,
     ref: args.ref,
     commit,
     schemaDir: SCHEMA_DIR,
@@ -794,7 +800,7 @@ export async function syncSchema(options: SyncSchemaOptions): Promise<number> {
     for (const [path, bytes] of outputs) {
       const rel = relative(ROOT, path)
       if (rel === join("schema", "SOURCE.json")) {
-        // Only the commit must match: the repo path differs between machines.
+        // Only the commit must match: the ref may be a tag or the commit.
         const current = existsSync(path)
           ? (JSON.parse(readFileSync(path, "utf8")) as { commit?: string })
           : {}

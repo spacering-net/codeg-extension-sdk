@@ -1,6 +1,6 @@
 {
-  "repo": "/Users/xggz/work/ext-INT-M2",
-  "ref": "89437de146ba122ccb20a0fe6a9cfaf95d809315",
+  "repo": "https://github.com/spacering-net/codeg",
+  "ref": "ext-contract-v1",
   "commit": "89437de146ba122ccb20a0fe6a9cfaf95d809315",
   "schemaDir": "src-tauri/crates/codeg-extension/schema",
   "files": [

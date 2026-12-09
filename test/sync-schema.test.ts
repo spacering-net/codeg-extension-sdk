@@ -197,8 +197,13 @@ describe("sync-schema", () => {
     ).toBe(false)
     const source = JSON.parse(
       readFileSync(join(out, "schema", "SOURCE.json"), "utf8")
-    ) as { commit: string; ref: string }
-    expect(source).toMatchObject({ commit: head, ref: head })
+    ) as { commit: string; ref: string; repo: string }
+    // The repository, not the checkout's path on this machine.
+    expect(source).toMatchObject({
+      repo: "https://github.com/spacering-net/codeg",
+      commit: head,
+      ref: head,
+    })
     for (const file of ["types.ts", "meta.ts", "host-api.ts"]) {
       expect(existsSync(join(out, "src", "generated", file)), file).toBe(true)
     }
