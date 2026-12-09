@@ -437,6 +437,26 @@ describe("testing host", () => {
     ])
   })
 
+  it("setLocale sends locale/changed and the status bar follows it", async () => {
+    const host = createTestHost({ locale: "en" })
+    await host.load(
+      defineExtension({
+        activate(c) {
+          const show = (): void =>
+            c.statusBar.set("blocked", {
+              text: c.locale === "zh-CN" ? "今日拦截 0" : "0 blocked today",
+            })
+          show()
+          c.onDidChangeLocale(show)
+        },
+      })
+    )
+    expect(host.statusBar.get("blocked")?.text).toBe("0 blocked today")
+    await host.setLocale("zh-CN")
+    await host.invokeCommand("none").catch(() => undefined)
+    expect(host.statusBar.get("blocked")?.text).toBe("今日拦截 0")
+  })
+
   it("migrateSettings drives a migrate-mode extension", async () => {
     const activate = vi.fn()
     const host = createTestHost({

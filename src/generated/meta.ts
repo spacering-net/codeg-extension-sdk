@@ -61,6 +61,7 @@ import type {
   ListFoldersParams,
   ListMessagesParams,
   ListTasksParams,
+  LocaleChangedParams,
   LogParams,
   MessageList,
   NavBadgeUpdate,
@@ -895,6 +896,7 @@ export const PROTOCOL_METHODS = [
   { name: "shutdown", direction: "hostToExtension", kind: "request", summary: "Asks the extension to clean up; `exit` follows.", timeoutMs: 2000 },
   { name: "event/deliver", direction: "hostToExtension", kind: "notification", summary: "Delivers an event the extension subscribed to." },
   { name: "settings/changed", direction: "hostToExtension", kind: "notification", summary: "The user changed the extension's settings; carries all of them." },
+  { name: "locale/changed", direction: "hostToExtension", kind: "notification", summary: "Codeg's interface language changed; carries the new one." },
   { name: "exit", direction: "hostToExtension", kind: "notification", summary: "The process should exit now; stdin closes next." },
   { name: "$/cancelRequest", direction: "both", kind: "notification", summary: "The sender gives up on one of its requests." },
 ] as const satisfies readonly ProtocolMethodSpec[]
@@ -965,6 +967,12 @@ export interface ProtocolMethods {
     direction: "hostToExtension"
     kind: "notification"
     params: SettingsValues
+    result: null
+  }
+  "locale/changed": {
+    direction: "hostToExtension"
+    kind: "notification"
+    params: LocaleChangedParams
     result: null
   }
   "exit": {

@@ -181,6 +181,8 @@ export interface TestHost {
   migrateSettings(params: SettingsMigrateParams): Promise<SettingsMigrateResult>
   /** Changes the settings and sends `settings/changed`. */
   setSettings(values: Record<string, unknown>): Promise<void>
+  /** Changes Codeg's interface language and sends `locale/changed`. */
+  setLocale(locale: string): Promise<void>
 
   /** Fakes a host request's answer (replaces an earlier mock). */
   mock<M extends HostRequestName>(method: M, answer: HostMethodMock<M>): void
@@ -220,6 +222,7 @@ export function createTestHost(options?: TestHostOptions): TestHost {
   const mode: RunMode = hostOptions.mode ?? "normal"
   const granted = new Set<string>(hostOptions.grantedCapabilities ?? [])
   let settings: Record<string, unknown> = { ...(hostOptions.settings ?? {}) }
+  let locale = hostOptions.locale ?? "en"
   const storage = new Map<string, unknown>()
   const secrets = new Map<string, string>(
     Object.entries(hostOptions.secrets ?? {})
@@ -501,7 +504,7 @@ export function createTestHost(options?: TestHostOptions): TestHost {
       extension,
       grantedCapabilities: [...(hostOptions.grantedCapabilities ?? [])],
       settings: visibleSettings(),
-      locale: hostOptions.locale ?? "en",
+      locale,
       platform: hostOptions.platform ?? currentPlatform(),
       mode,
     }
@@ -666,6 +669,13 @@ export function createTestHost(options?: TestHostOptions): TestHost {
       settings = { ...values }
       if (runtime === undefined) return
       host.notify("settings/changed", { values: visibleSettings() })
+      await hostEnd.flushed()
+    },
+
+    async setLocale(next: string): Promise<void> {
+      locale = next
+      if (runtime === undefined) return
+      host.notify("locale/changed", { locale: next })
       await hostEnd.flushed()
     },
 

@@ -1129,6 +1129,7 @@ export interface CodegWireTypes {
   ListFoldersParams: ListFoldersParams
   ListMessagesParams: ListMessagesParams
   ListTasksParams: ListTasksParams
+  LocaleChangedParams: LocaleChangedParams
   LocalizedText: LocalizedText1
   LogLevel: LogLevel
   LogParams: LogParams
@@ -5311,6 +5312,21 @@ export interface ListTasksParams {
    * The `nextCursor` of the previous page; omit for the first page.
    */
   cursor?: string | null
+}
+/**
+ * Params of `locale/changed`: Codeg's interface language changed since the
+ * process was told it (`initialize.locale`, or an earlier `locale/changed`).
+ * Sent only in `normal` mode.
+ *
+ * This interface was referenced by `CodegWireTypes`'s JSON-Schema
+ * via the `definition` "LocaleChangedParams".
+ */
+export interface LocaleChangedParams {
+  /**
+   * The interface language now, spelled as `initialize.locale` is
+   * (`zh-CN`).
+   */
+  locale: string
 }
 /**
  * Params of the `log` notification.

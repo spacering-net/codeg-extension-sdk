@@ -170,6 +170,7 @@ describe("rpc: NDJSON framing", () => {
       "protocol-log.json": "notification",
       "protocol-event-deliver.json": "notification",
       "protocol-settings-changed.json": "notification",
+      "protocol-locale-changed.json": "notification",
       "protocol-nav-badge.json": "notification",
       "protocol-panel-post.json": "notification",
       "protocol-status-bar.json": "notification",

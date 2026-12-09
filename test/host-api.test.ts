@@ -51,8 +51,7 @@ describe("host api client", () => {
         continue
       }
       const namespace = table[name.slice(0, slash)] as
-        | Record<string, unknown>
-        | undefined
+        Record<string, unknown> | undefined
       expect(typeof namespace?.[name.slice(slash + 1)], name).toBe("function")
     }
   })
@@ -128,8 +127,7 @@ describe("host api client", () => {
 
   it("has() is false for a method newer than Codeg's API minor version", async () => {
     const spec = HOST_METHODS.find((m) => m.name === "usage/summary") as
-      | { since: number }
-      | undefined
+      { since: number } | undefined
     if (spec === undefined) throw new Error("usage/summary is in the table")
     const since = spec.since
     spec.since = 3
@@ -227,6 +225,44 @@ describe("host api client", () => {
     expect(dropped).toEqual([])
     // `initial` keeps the values the process started with.
     expect(codeg.settings.initial).toEqual({ team: "a" })
+  })
+
+  it("onDidChangeLocale follows locale/changed, and codeg.locale with it", async () => {
+    const { codeg, started } = await load(
+      undefined,
+      initParams({ locale: "en" })
+    )
+    expect(codeg.locale).toBe("en")
+    const seen: string[] = []
+    const dropped: string[] = []
+    codeg.onDidChangeLocale((locale) => seen.push(`${locale}/${codeg.locale}`))
+    codeg.onDidChangeLocale((locale) => dropped.push(locale)).dispose()
+    started.host.notify("locale/changed", { locale: "zh-CN" })
+    // The same language again changes nothing.
+    started.host.notify("locale/changed", { locale: "zh-CN" })
+    started.host.notify("locale/changed", { locale: "ja" })
+    await started.flush()
+    expect(seen).toEqual(["zh-CN/zh-CN", "ja/ja"])
+    expect(dropped).toEqual([])
+    expect(codeg.locale).toBe("ja")
+  })
+
+  it("ignores a locale/changed without a language, and logs a failing listener", async () => {
+    const { codeg, started } = await load()
+    codeg.onDidChangeLocale(() => {
+      throw new Error("relabel broke")
+    })
+    started.host.notify("locale/changed", {})
+    await started.flush()
+    expect(codeg.locale).toBe("en")
+    started.host.notify("locale/changed", { locale: "fr" })
+    await started.flush()
+    expect(codeg.locale).toBe("fr")
+    const errors = started.sent.filter(
+      (s) =>
+        s.method === "log" && JSON.stringify(s.params).includes("relabel broke")
+    )
+    expect(errors).toHaveLength(1)
   })
 
   it("logs an async settings.onDidChange listener's rejection", async () => {

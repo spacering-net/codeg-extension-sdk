@@ -1,7 +1,7 @@
 {
   "repo": "https://github.com/spacering-net/codeg",
-  "ref": "ext-contract-v1",
-  "commit": "89437de146ba122ccb20a0fe6a9cfaf95d809315",
+  "ref": "7c45fbefe",
+  "commit": "7c45fbefe64b8ccea5712263dbc6e265c24dc16d",
   "schemaDir": "src-tauri/crates/codeg-extension/schema",
   "files": [
     "README.md",
@@ -40,6 +40,7 @@
     "samples/protocol-initialize-result.json",
     "samples/protocol-initialize.json",
     "samples/protocol-initialized.json",
+    "samples/protocol-locale-changed.json",
     "samples/protocol-log.json",
     "samples/protocol-nav-badge.json",
     "samples/protocol-panel-post.json",

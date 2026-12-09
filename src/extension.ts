@@ -381,8 +381,17 @@ export interface Codeg extends HostApi {
   readonly api: ApiVersion
   /** Codeg's version. */
   readonly codegVersion: string
-  /** Codeg's interface language, e.g. `zh-CN`. */
+  /**
+   * Codeg's interface language, e.g. `zh-CN`: the one the process started
+   * in, then each one {@link Codeg.onDidChangeLocale} reports.
+   */
   readonly locale: string
+  /**
+   * Called with the new language when Codeg's interface language changes
+   * (`locale/changed`), after {@link Codeg.locale} has taken it. Redo what
+   * the process wrote in the old one, such as status bar text.
+   */
+  onDidChangeLocale(listener: (locale: string) => void): Disposable
   /** The platform Codeg's backend runs on. */
   readonly platform: PlatformKey
   /** `normal`, or `migrate` when started only to migrate settings. */

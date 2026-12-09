@@ -117,8 +117,7 @@ let latestParams: Readonly<InitializeParams> | undefined
 
 /** The `initialize` params this process received, if any. */
 export function currentInitializeParams():
-  | Readonly<InitializeParams>
-  | undefined {
+  Readonly<InitializeParams> | undefined {
   return latestParams
 }
 
@@ -223,6 +222,11 @@ export function createRuntime(
   const settingsListeners = new Set<{
     listener: (values: SettingsValues) => void
   }>()
+  const localeListeners = new Set<{
+    listener: (locale: string) => void
+  }>()
+  /** Codeg's interface language: `initialize.locale`, then `locale/changed`. */
+  let currentLocale = ""
 
   const initialStatusBar = new Map<string, StatusBarItemUpdate>()
   const initialNavBadges = new Map<string, NavBadgeUpdate>()
@@ -518,7 +522,18 @@ export function createRuntime(
       extension: Object.freeze({ ...init.extension }),
       api: Object.freeze({ ...init.api }),
       codegVersion: init.codegVersion,
-      locale: init.locale,
+      get locale(): string {
+        return currentLocale
+      },
+      onDidChangeLocale(listener: (locale: string) => void): Disposable {
+        const entry = { listener }
+        localeListeners.add(entry)
+        return {
+          dispose(): void {
+            localeListeners.delete(entry)
+          },
+        }
+      },
       platform: init.platform,
       mode: init.mode,
       grantedCapabilities: Object.freeze([...init.grantedCapabilities]),
@@ -745,6 +760,7 @@ export function createRuntime(
     }
     params = normalized
     latestParams = Object.freeze({ ...normalized })
+    currentLocale = normalized.locale
     const built = buildCodeg(normalized)
     codeg = built
     if (normalized.mode === "migrate") {
@@ -1063,6 +1079,35 @@ export function createRuntime(
       })()
       inflightEvents.add(delivery)
       void delivery.finally(() => inflightEvents.delete(delivery))
+    }
+  })
+
+  connection.onNotification("locale/changed", (raw) => {
+    if (!isObject(raw) || typeof raw.locale !== "string" || raw.locale === "") {
+      report(
+        new CodegError(
+          ErrorCode.InvalidParams,
+          "`locale/changed` needs {locale}"
+        )
+      )
+      return
+    }
+    if (raw.locale === currentLocale) return
+    currentLocale = raw.locale
+    const failed = (error: unknown): void => {
+      sdkLog(
+        "error",
+        `an onDidChangeLocale listener failed: ${errorMessage(error)}`
+      )
+    }
+    for (const { listener } of [...localeListeners]) {
+      try {
+        // An async listener's rejection is reported, not left unhandled.
+        const returned: unknown = listener(currentLocale)
+        if (returned instanceof Promise) returned.catch(failed)
+      } catch (error) {
+        failed(error)
+      }
     }
   })
 
