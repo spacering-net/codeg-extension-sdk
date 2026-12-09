@@ -269,11 +269,11 @@ export type Origin =
       kind: "cli"
     }
   | {
+      kind: "extension"
       /**
        * Which copy of an extension: `<publisher>.<name>` for the installed one, `dev:<publisher>.<name>` for a linked development folder.
        */
       instance: string
-      kind: "extension"
     }
 /**
  * What kind of conversation is being created.
@@ -301,20 +301,21 @@ export type ConversationKind =
  */
 export type MessageBlock =
   | {
+      kind: "text"
       /**
        * The text.
        */
       text: string
-      kind: "text"
     }
   | {
+      kind: "thinking"
       /**
        * The reasoning text.
        */
       text: string
-      kind: "thinking"
     }
   | {
+      kind: "image"
       /**
        * The image's MIME type.
        */
@@ -323,9 +324,9 @@ export type MessageBlock =
        * Where it came from, when it has a URI.
        */
       uri?: string | null
-      kind: "image"
     }
   | {
+      kind: "toolUse"
       /**
        * The agent's id for the call.
        */
@@ -343,9 +344,9 @@ export type MessageBlock =
        * `in_progress`, `completed`, `failed`); absent when unknown.
        */
       status?: string | null
-      kind: "toolUse"
     }
   | {
+      kind: "toolResult"
       /**
        * The id of the call it answers.
        */
@@ -362,14 +363,13 @@ export type MessageBlock =
        * The exit code of the command it ran, when recorded.
        */
       exitCode?: number | null
-      kind: "toolResult"
     }
   | {
+      kind: "error"
       /**
        * The error message.
        */
       message: string
-      kind: "error"
     }
 /**
  * An event as delivered to an extension: the params of the `event/deliver`
@@ -506,6 +506,7 @@ export type FrameRevokeReason = "deactivated" | "replaced" | "closed"
  * via the `definition` "FrameWindowMessage".
  */
 export type FrameWindowMessage = {
+  type: "codeg-frame-hello"
   /**
    * The bridge version the frame speaks (1).
    */
@@ -514,7 +515,6 @@ export type FrameWindowMessage = {
    * The bootstrap's credential.
    */
   credential: string
-  type: "codeg-frame-hello"
 }
 /**
  * A point where Codeg asks extensions before it acts. An extension declares
@@ -600,13 +600,14 @@ export type HookPayload =
  */
 export type HostToolCall =
   | {
+      kind: "writeFile"
       /**
        * The file's absolute path, on the machine Codeg's backend runs on.
        */
       path: string
-      kind: "writeFile"
     }
   | {
+      kind: "terminal"
       /**
        * The command.
        */
@@ -619,7 +620,6 @@ export type HostToolCall =
        * The directory it runs in, when the agent gave one.
        */
       cwd?: string | null
-      kind: "terminal"
     }
 /**
  * A setting or secret key: 1 to 128 letters, digits, `_`, `.` or `-`.
@@ -724,32 +724,32 @@ export type NewWorkspaceControl = "select" | "toggle" | "search"
  */
 export type NotifyTarget =
   | {
+      kind: "conversation"
       /**
        * The conversation's id.
        */
       conversationId: string
-      kind: "conversation"
     }
   | {
+      kind: "task"
       /**
        * The task's id.
        */
       taskId: string
-      kind: "task"
     }
   | {
+      kind: "panel"
       /**
        * The panel's `id` in the manifest.
        */
       panel: string
-      kind: "panel"
     }
   | {
+      kind: "url"
       /**
        * An `http` or `https` URL.
        */
       url: string
-      kind: "url"
     }
 /**
  * A semantic version (SemVer 2.0), e.g. `1.2.0` or `2.0.0-beta.1`.
@@ -838,6 +838,7 @@ export type RunMode = "normal" | "migrate"
  */
 export type SendPromptAttachment =
   | {
+      kind: "image"
       /**
        * Its MIME type, e.g. `image/png`.
        */
@@ -846,16 +847,16 @@ export type SendPromptAttachment =
        * Its bytes, base64-encoded.
        */
       data: string
-      kind: "image"
     }
   | {
+      kind: "file"
       /**
        * Absolute, or relative to the conversation's folder.
        */
       path: string
-      kind: "file"
     }
   | {
+      kind: "text"
       /**
        * A name for it, e.g. `issue-123.md`.
        */
@@ -864,7 +865,6 @@ export type SendPromptAttachment =
        * The text.
        */
       text: string
-      kind: "text"
     }
 /**
  * Result of `conversations/sendPrompt`.
@@ -874,13 +874,14 @@ export type SendPromptAttachment =
  */
 export type SendPromptResult =
   | {
+      kind: "sent"
       /**
        * The id of the user message it became, when known.
        */
       messageId?: string | null
-      kind: "sent"
     }
   | {
+      kind: "denied"
       /**
        * The reason the hook gave.
        */
@@ -889,7 +890,6 @@ export type SendPromptResult =
        * The extension that refused.
        */
       extension?: InstanceId | null
-      kind: "denied"
     }
 /**
  * Why a session's agent is being started.
@@ -916,20 +916,21 @@ export type SlashCommandResult =
       kind: "clear"
     }
   | {
-      /**
-       * The text.
-       */
-      text: string
       kind: "insertText"
-    }
-  | {
       /**
        * The text.
        */
       text: string
-      kind: "replaceDraft"
     }
   | {
+      kind: "replaceDraft"
+      /**
+       * The text.
+       */
+      text: string
+    }
+  | {
+      kind: "runCommand"
       /**
        * The command's id.
        */
@@ -938,14 +939,13 @@ export type SlashCommandResult =
        * Its arguments.
        */
       args?: unknown
-      kind: "runCommand"
     }
   | {
+      kind: "openPanel"
       /**
        * The panel's id.
        */
       panel: string
-      kind: "openPanel"
     }
 /**
  * Where a slash command is offered.
@@ -997,8 +997,8 @@ export type ToolRenderResult =
       kind: "omit"
     }
   | {
-      spec: PanelSpec1
       kind: "replace"
+      spec: PanelSpec1
     }
 /**
  * What produced a turn.
@@ -3906,11 +3906,11 @@ export interface WorktreeEvent {
         kind: "cli"
       }
     | {
+        kind: "extension"
         /**
          * Which copy of an extension: `<publisher>.<name>` for the installed one, `dev:<publisher>.<name>` for a linked development folder.
          */
         instance: string
-        kind: "extension"
       }
 }
 /**
@@ -4702,11 +4702,11 @@ export interface SessionOpenInput {
         kind: "cli"
       }
     | {
+        kind: "extension"
         /**
          * Which copy of an extension: `<publisher>.<name>` for the installed one, `dev:<publisher>.<name>` for a linked development folder.
          */
         instance: string
-        kind: "extension"
       }
 }
 /**
@@ -4758,11 +4758,11 @@ export interface PromptBeforeInput {
         kind: "cli"
       }
     | {
+        kind: "extension"
         /**
          * Which copy of an extension: `<publisher>.<name>` for the installed one, `dev:<publisher>.<name>` for a linked development folder.
          */
         instance: string
-        kind: "extension"
       }
   /**
    * The text: the prompt's text blocks in order, joined with a blank line
@@ -4889,13 +4889,14 @@ export interface HostToolBeforeInput {
    */
   tool:
     | {
+        kind: "writeFile"
         /**
          * The file's absolute path, on the machine Codeg's backend runs on.
          */
         path: string
-        kind: "writeFile"
       }
     | {
+        kind: "terminal"
         /**
          * The command.
          */
@@ -4908,7 +4909,6 @@ export interface HostToolBeforeInput {
          * The directory it runs in, when the agent gave one.
          */
         cwd?: string | null
-        kind: "terminal"
       }
 }
 /**
@@ -4962,11 +4962,11 @@ export interface WorktreeCreateInput {
         kind: "cli"
       }
     | {
+        kind: "extension"
         /**
          * Which copy of an extension: `<publisher>.<name>` for the installed one, `dev:<publisher>.<name>` for a linked development folder.
          */
         instance: string
-        kind: "extension"
       }
 }
 /**
