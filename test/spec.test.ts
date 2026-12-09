@@ -56,6 +56,7 @@ describe("spec helpers", () => {
     expect(Object.values(HostAction).sort()).toEqual([
       "codeg.copy",
       "codeg.draftMessage",
+      "codeg.launchPanel",
       "codeg.openConversation",
       "codeg.openFolder",
       "codeg.openTask",
@@ -90,6 +91,20 @@ describe("spec helpers", () => {
     expect(hostAction("codeg.openUrl", { url: "https://acme.dev" })).toEqual({
       action: "codeg.openUrl",
       params: { url: "https://acme.dev" },
+    })
+    expect(
+      hostAction("codeg.launchPanel", {
+        panel: "page",
+        placement: "page",
+        launch: { key: "WEB-142", action: "start" },
+      })
+    ).toEqual({
+      action: "codeg.launchPanel",
+      params: {
+        panel: "page",
+        placement: "page",
+        launch: { key: "WEB-142", action: "start" },
+      },
     })
     expect(
       hostAction("codeg.copy", { text: item("key") }, { preventDefault: true })

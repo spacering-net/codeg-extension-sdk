@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   EVENTS,
   FRAME_HOST_METHODS,
+  FRAME_WINDOW_METHODS,
   HOOKS,
   HOST_METHODS,
 } from "../src/index.js"
@@ -18,6 +19,18 @@ describe("generated method table", () => {
       (m.surfaces as readonly string[]).includes("frame")
     ).map((m) => m.name)
     expect([...FRAME_HOST_METHODS]).toEqual(framed)
+  })
+
+  it("lists the window methods apart from the host methods", () => {
+    expect([...FRAME_WINDOW_METHODS]).toEqual([
+      "ui/openUrl",
+      "ui/open",
+      "ui/launchPanel",
+    ])
+    const hostNames = new Set<string>(HOST_METHODS.map((m) => m.name))
+    for (const name of FRAME_WINDOW_METHODS) {
+      expect(hostNames.has(name), name).toBe(false)
+    }
   })
 
   it("allows only log and settings/get during a settings migration", () => {

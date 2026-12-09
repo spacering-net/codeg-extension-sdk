@@ -1,0 +1,243 @@
+--- a/drawer.tsx
++++ b/drawer.tsx
+@@ -3,96 +3,20 @@
+ import * as React from "react"
+ import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer"
+ 
+-import { useOverlayHostHidden } from "@/components/ui/overlay-host-hidden"
+-import { OverlayPortalContainerProvider } from "@/components/ui/overlay-portal-container"
+-import { attachRef } from "@/lib/attach-ref"
+ import { cn } from "../lib/utils.js"
+ import { Button } from "./button.js"
+ import { XIcon } from "lucide-react"
+-import { acquireNativeSurfaceOcclusion } from "@/lib/browser/native-surface-occlusion"
+ 
+ type DrawerContextProps = {
+   hasSnapPoints: boolean
+   modal: DrawerPrimitive.Root.Props["modal"]
+   showSwipeHandle: boolean
+   swipeDirection: NonNullable<DrawerPrimitive.Root.Props["swipeDirection"]>
+-  /** The popup's DOM is in (see `useDrawerLease`); the returned function is
+-   *  for when it goes. */
+-  attachPopup: (hostsPage: boolean) => () => void
+ }
+ 
+ const DrawerContext = React.createContext<DrawerContextProps | null>(null)
+ 
+ /**
+- * How a drawer holding a built-in browser page gets the drawers it is stacked
+- * on out of the way.
+- *
+- * Base UI stacks a drawer rendered anywhere under another one's root — inside
+- * its content, or beside it, where the task detail sheet puts its transcript
+- * drawer — in front of it, and fades the content of the one behind out. So the
+- * page is in front of them too. But each of them still holds the lease that
+- * hides native pages, and the page would never show: the transcript's browser
+- * viewer over a transcript that is itself in a drawer (the task board's, the
+- * canvas's, a session viewer's). Each drawer's root provides this to what it
+- * renders; calling it lifts that drawer's lease, and every one below it, until
+- * the returned function runs.
+- */
+-const DrawerLeaseSuspension = React.createContext<(() => () => void) | null>(
+-  null
+-)
+-
+-/**
+- * One drawer's occlusion lease. A native browser surface would paint over the
+- * drawer, so it holds one while its popup's DOM exists — unless it is the
+- * drawer hosting such a surface (the transcript's browser viewer), which
+- * instead lifts the leases of the drawers it is stacked on; or one of those is
+- * stacked on it. Refs, not state: what the lease depends on changes in ref
+- * callbacks, and the lease has to follow at once rather than a render later.
+- */
+-function useDrawerLease() {
+-  const suspendBelow = React.useContext(DrawerLeaseSuspension)
+-  const leaseRef = React.useRef<(() => void) | null>(null)
+-  const holdingRef = React.useRef(false)
+-  const suspensionsRef = React.useRef(0)
+-  const syncLease = React.useCallback(() => {
+-    const hold = holdingRef.current && suspensionsRef.current === 0
+-    if (hold && !leaseRef.current) {
+-      leaseRef.current = acquireNativeSurfaceOcclusion("drawer")
+-    } else if (!hold && leaseRef.current) {
+-      leaseRef.current()
+-      leaseRef.current = null
+-    }
+-  }, [])
+-  const suspendLease = React.useCallback(() => {
+-    suspensionsRef.current += 1
+-    syncLease()
+-    const resumeBelow = suspendBelow?.()
+-    let resumed = false
+-    return () => {
+-      if (resumed) return
+-      resumed = true
+-      suspensionsRef.current -= 1
+-      syncLease()
+-      resumeBelow?.()
+-    }
+-  }, [suspendBelow, syncLease])
+-  const attachPopup = React.useCallback(
+-    (hostsPage: boolean) => {
+-      holdingRef.current = !hostsPage
+-      syncLease()
+-      const resumeBelow = hostsPage ? suspendBelow?.() : undefined
+-      return () => {
+-        holdingRef.current = false
+-        syncLease()
+-        resumeBelow?.()
+-      }
+-    },
+-    [suspendBelow, syncLease]
+-  )
+-  return { attachPopup, suspendLease }
+-}
+-
+-/**
+  * The shape every side panel in the app shares: the task detail sheet and all
+  * three session viewers.
+  *
+@@ -250,16 +174,14 @@
+   showSwipeHandle?: boolean
+ }) {
+   const hasSnapPoints = snapPoints != null && snapPoints.length > 0
+-  const { attachPopup, suspendLease } = useDrawerLease()
+   const contextValue = React.useMemo(
+     () => ({
+       hasSnapPoints,
+       modal,
+       showSwipeHandle,
+       swipeDirection,
+-      attachPopup,
+     }),
+-    [hasSnapPoints, modal, showSwipeHandle, swipeDirection, attachPopup]
++    [hasSnapPoints, modal, showSwipeHandle, swipeDirection]
+   )
+ 
+   useEscapeShieldProbe()
+@@ -281,17 +203,15 @@
+ 
+   return (
+     <DrawerContext.Provider value={contextValue}>
+-      <DrawerLeaseSuspension.Provider value={suspendLease}>
+-        <DrawerPrimitive.Root
+-          data-slot="drawer"
+-          modal={modal}
+-          disablePointerDismissal={disablePointerDismissal}
+-          onOpenChange={handleOpenChange}
+-          snapPoints={snapPoints}
+-          swipeDirection={swipeDirection}
+-          {...props}
+-        />
+-      </DrawerLeaseSuspension.Provider>
++      <DrawerPrimitive.Root
++        data-slot="drawer"
++        modal={modal}
++        disablePointerDismissal={disablePointerDismissal}
++        onOpenChange={handleOpenChange}
++        snapPoints={snapPoints}
++        swipeDirection={swipeDirection}
++        {...props}
++      />
+     </DrawerContext.Provider>
+   )
+ }
+@@ -346,78 +266,31 @@
+   children,
+   closeButtonClassName,
+   showCloseButton = true,
+-  nativeSurfaceHost = false,
+-  ref,
+   ...props
+ }: DrawerPrimitive.Popup.Props & {
+   closeButtonClassName?: string
+   showCloseButton?: boolean
+-  /** This drawer CONTAINS a built-in browser surface (the transcript's
+-   *  browser viewer): it must not take the lease that would hide it, and the
+-   *  drawers it is stacked on give theirs up while it is open. */
+-  nativeSurfaceHost?: boolean
+ }) {
+-  const { hasSnapPoints, modal, showSwipeHandle, swipeDirection, attachPopup } =
+-    useDrawer()
++  const { hasSnapPoints, modal, showSwipeHandle, swipeDirection } = useDrawer()
+   const swipeAxis =
+     swipeDirection === "down" || swipeDirection === "up" ? "y" : "x"
+-  // The host surface this drawer was opened from is hidden-but-mounted (the
+-  // workbench does that to the conversation surface when a full-page route
+-  // takes over). We portal to the body, so nothing the host did to its own
+-  // subtree reaches us — see `overlay-host-hidden.tsx`.
+-  const hostHidden = useOverlayHostHidden()
+-  const [popup, setPopup] = React.useState<HTMLDivElement | null>(null)
+-  // Own cleanup, not a bare `ref(node)` passthrough: React 19 runs a callback
+-  // ref's returned cleanup INSTEAD of re-invoking it with `null`, so handing the
+-  // caller's cleanup straight back would drop our own `setPopup(null)` and leave
+-  // the portal host pointing at a detached node.
+-  const setPopupRef = React.useCallback(
+-    (node: HTMLDivElement | null) => {
+-      setPopup(node)
+-      const detach = attachRef(ref, node)
+-      // The drawer's occlusion lease follows the popup's DOM.
+-      const detachLease = node ? attachPopup(nativeSurfaceHost) : undefined
+-      return () => {
+-        detachLease?.()
+-        setPopup(null)
+-        detach()
+-      }
+-    },
+-    [ref, nativeSurfaceHost, attachPopup]
+-  )
+ 
+   return (
+     <DrawerPortal data-slot="drawer-portal">
+       {modal === true && (
+-        <DrawerOverlay
+-          data-snap-points={hasSnapPoints ? "" : undefined}
+-          className={
+-            hostHidden ? "conversation-tab-hidden invisible" : undefined
+-          }
+-        />
++        <DrawerOverlay data-snap-points={hasSnapPoints ? "" : undefined} />
+       )}
+       <DrawerPrimitive.Viewport
+         data-slot="drawer-viewport"
+         data-modal={modal}
+-        // Borrowed wholesale from what the host does to its own subtree:
+-        // `invisible` (visibility, not display — the popup keeps its layout,
+-        // measured height and scroll position, so switching back restores it
+-        // untouched), `conversation-tab-hidden` to harden that against
+-        // descendants declaring their own `visibility: visible`, and `inert`
+-        // to take it out of the tab order and stop it swallowing clicks meant
+-        // for the route on top. Deliberately NOT a close: the surface behind
+-        // it is being preserved too.
+-        inert={hostHidden || undefined}
+         className={cn(
+-          "pointer-events-none fixed inset-0 z-50 select-none data-[modal=true]:pointer-events-auto",
+-          hostHidden && "conversation-tab-hidden invisible"
++          "pointer-events-none fixed inset-0 z-50 select-none data-[modal=true]:pointer-events-auto"
+         )}
+       >
+         <DrawerPrimitive.Popup
+           data-slot="drawer-popup"
+           data-swipe-axis={swipeAxis}
+           data-snap-points={hasSnapPoints ? "" : undefined}
+-          ref={setPopupRef}
+           className={cn(
+             // Base. Upstream draws its edge with `border-popover` (plus
+             // `dark:border-border`), which is invisible in light mode — there
+@@ -461,15 +334,7 @@
+               "flex min-h-0 flex-1 flex-col overflow-hidden overscroll-contain rounded-[inherit] transition-opacity duration-300 ease-[cubic-bezier(0.45,1.005,0,1.005)] select-text group-data-nested-drawer-open/drawer-popup:opacity-0 group-data-nested-drawer-swiping/drawer-popup:opacity-100 group-data-swiping/drawer-popup:select-none"
+             )}
+           >
+-            {/* Nested layers portal into the popup rather than the body, so a
+-                press inside one is DOM-contained by the drawer. It has to be
+-                the popup and not the content: the popup carries a `transform`,
+-                which makes it the containing block for `fixed` descendants, and
+-                the content sits in between with `overflow-hidden` — portalling
+-                there would clip them. */}
+-            <OverlayPortalContainerProvider container={popup}>
+-              {children}
+-            </OverlayPortalContainerProvider>
++            {children}
+             {showCloseButton && (
+               <DrawerPrimitive.Close
+                 data-slot="drawer-close"

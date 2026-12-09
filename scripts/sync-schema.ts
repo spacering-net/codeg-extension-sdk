@@ -14,7 +14,8 @@
  *    - `types.ts`: every wire type, from the merged `$defs` of
  *      manifest/api/protocol/frame.schema.json (json-schema-to-typescript);
  *    - `meta.ts`: the method table, protocol methods, hooks, events, error
- *      codes and frame constants (the `x-codeg-*` sections);
+ *      codes, frame constants and the frame's window methods (the
+ *      `x-codeg-*` sections);
  *    - `host-api.ts`: one interface per host API namespace.
  * 3. Writes `schema/SOURCE.json` (Codeg's repository, `ref`, `commit`).
  *
@@ -394,6 +395,11 @@ function generateMeta(docs: Map<string, JsonObject>, defs: JsonObject): string {
     frame["x-codeg-host-methods"],
     "x-codeg-host-methods"
   ).map(String)
+  // API 1.2; an older contract has none.
+  const windowCalls = asArray(
+    frame["x-codeg-window-calls"] ?? [],
+    "x-codeg-window-calls"
+  ).map((e) => asObject(e, "window call"))
 
   const typeNames: string[] = ["Capability"]
   for (const m of methods) typeNames.push(m.params, m.result)
@@ -402,6 +408,8 @@ function generateMeta(docs: Map<string, JsonObject>, defs: JsonObject): string {
   for (const h of hooks) typeNames.push(typeOf(h.input), typeOf(h.output))
   for (const e of events) typeNames.push(typeOf(e.payload))
   for (const m of frameMethods)
+    typeNames.push(typeOf(m.params), typeOf(m.result))
+  for (const m of windowCalls)
     typeNames.push(typeOf(m.params), typeOf(m.result))
 
   const L: string[] = [
@@ -592,7 +600,15 @@ function generateMeta(docs: Map<string, JsonObject>, defs: JsonObject): string {
     "  /** The `type` of the hello message the frame posts to its parent. */",
     `  helloType: ${q(String(frameInfo.helloType))},`,
     "  /** The largest height (CSS pixels) a frame may ask for. */",
-    `  maxHeight: ${Number(frameInfo.maxHeight)},`,
+    `  maxHeight: ${Number(frameInfo.maxHeight)},`
+  )
+  if (typeof frameInfo.maxLaunchBytes === "number") {
+    L.push(
+      "  /** The largest `launch` value of `ui/launchPanel` (bytes of JSON). */",
+      `  maxLaunchBytes: ${frameInfo.maxLaunchBytes},`
+    )
+  }
+  L.push(
     "} as const",
     "",
     "/** Who sends a frame bridge method. */",
@@ -623,6 +639,32 @@ function generateMeta(docs: Map<string, JsonObject>, defs: JsonObject): string {
     "",
     "/** The name of a host method an iframe panel may call. */",
     "export type FrameHostMethodName = (typeof FRAME_HOST_METHODS)[number]",
+    "",
+    "/** Params and result of every window method (the Codeg window answers it for a frame itself), by name. */",
+    "export interface FrameWindowMethods {"
+  )
+  for (const m of windowCalls) {
+    if (typeof m.summary === "string") L.push(`  /** ${m.summary} */`)
+    L.push(
+      `  ${q(String(m.name))}: {`,
+      `    kind: ${q(String(m.kind))}`,
+      `    params: ${typeOf(m.params)}`,
+      `    result: ${m.kind === "request" ? typeOf(m.result) : "null"}`,
+      "  }"
+    )
+  }
+  L.push(
+    "}",
+    "",
+    "/** The window methods an iframe panel may call, in Codeg's order. */",
+    "export const FRAME_WINDOW_METHODS = ["
+  )
+  for (const m of windowCalls) L.push(`  ${q(String(m.name))},`)
+  L.push(
+    "] as const",
+    "",
+    "/** The name of a window method. */",
+    "export type FrameWindowMethodName = keyof FrameWindowMethods",
     ""
   )
   return L.join("\n")

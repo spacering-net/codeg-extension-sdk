@@ -55,6 +55,7 @@ import type {
   HostToolBeforeOutput,
   InitializeParams,
   InitializeResult,
+  LaunchPanelParams,
   ListAgentsParams,
   ListAutomationsParams,
   ListConversationsParams,
@@ -66,6 +67,9 @@ import type {
   MessageList,
   NavBadgeUpdate,
   OpenPanelParams,
+  OpenTargetParams,
+  OpenUrlParams,
+  OpenUrlResult,
   PanelPost,
   PanelRequestParams,
   PermissionRequestInput,
@@ -121,7 +125,7 @@ import type {
 } from "./types.js"
 
 /** The host API version this SDK was generated for. */
-export const API_VERSION = { major: 1, minor: 1 } as const
+export const API_VERSION = { major: 1, minor: 2 } as const
 
 /** Where a host method may be called from: the extension's process, or one of its iframe panels. */
 export type CallSurface = "process" | "frame"
@@ -1096,6 +1100,8 @@ export const FRAME = {
   helloType: "codeg-frame-hello",
   /** The largest height (CSS pixels) a frame may ask for. */
   maxHeight: 10000,
+  /** The largest `launch` value of `ui/launchPanel` (bytes of JSON). */
+  maxLaunchBytes: 4096,
 } as const
 
 /** Who sends a frame bridge method. */
@@ -1170,3 +1176,35 @@ export const FRAME_HOST_METHODS = [
 
 /** The name of a host method an iframe panel may call. */
 export type FrameHostMethodName = (typeof FRAME_HOST_METHODS)[number]
+
+/** Params and result of every window method (the Codeg window answers it for a frame itself), by name. */
+export interface FrameWindowMethods {
+  /** Opens an http(s), mailto or tel URL outside Codeg once the user agrees (they may always allow a web site). */
+  "ui/openUrl": {
+    kind: "request"
+    params: OpenUrlParams
+    result: OpenUrlResult
+  }
+  /** Shows a conversation, task or folder in the Codeg window. */
+  "ui/open": {
+    kind: "request"
+    params: OpenTargetParams
+    result: EmptyResult
+  }
+  /** Opens one of the extension's own panels in the Codeg window, handing an iframe panel `launch` (FrameContext.launch). */
+  "ui/launchPanel": {
+    kind: "request"
+    params: LaunchPanelParams
+    result: EmptyResult
+  }
+}
+
+/** The window methods an iframe panel may call, in Codeg's order. */
+export const FRAME_WINDOW_METHODS = [
+  "ui/openUrl",
+  "ui/open",
+  "ui/launchPanel",
+] as const
+
+/** The name of a window method. */
+export type FrameWindowMethodName = keyof FrameWindowMethods

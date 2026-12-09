@@ -5,9 +5,10 @@ The SDK for writing [Codeg](https://codeg.ai) extensions.
 | Import                     | Runs in                           | What                                                                                                                                                                                                          |
 | -------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@spacering-net/codeg-extension`         | the extension process (Node ≥ 20) | `defineExtension`, the `codeg` object (host API by namespace, hooks, events, commands, panels, tools, mount points, status bar, nav badge, settings, storage, secrets, log), errors, the generated wire types |
-| `@spacering-net/codeg-extension/frame`   | an iframe panel (browser)         | the bridge to Codeg: handshake, `request(name, input)`, host API calls a frame may make, context updates, resize                                                                                              |
-| `@spacering-net/codeg-extension/spec`    | anywhere                          | json-render panel spec types and builders, Codeg's panel actions (`codeg.request`, `codeg.openConversation`, …)                                                                                               |
+| `@spacering-net/codeg-extension/frame`   | an iframe panel (browser)         | the bridge to Codeg: handshake, `request(name, input)`, host API calls a frame may make, window methods (`ui/openUrl`, `ui/open`, `ui/launchPanel`), context updates (theme, locale, launch), resize          |
+| `@spacering-net/codeg-extension/spec`    | anywhere                          | json-render panel spec types and builders, Codeg's panel actions (`codeg.request`, `codeg.openConversation`, `codeg.launchPanel`, …)                                                                          |
 | `@spacering-net/codeg-extension/testing` | tests                             | `createTestHost()`: a fake Codeg that runs hooks, events, commands, panel requests and tools, fakes host methods and records calls                                                                            |
+| `@spacering-net/codeg-extension/ui`      | an iframe panel (React 19)        | Codeg's own UI components (Button, Select, Dialog, Drawer, Command, Table, …) and `cn`; `ui/markdown`: Markdown as Codeg shows it; `ui/styles.css`, `ui/theme.css`                                        |
 
 Documentation lives in the Codeg docs, under "Extensions".
 
@@ -118,7 +119,7 @@ codeg.panels.post("board", { spec: board, state: { "/issues": [] } })
 
 ```ts
 // An iframe panel (ui: "frame"), bundled into the panel's HTML.
-import { connect } from "@spacering-net/codeg-extension/frame"
+import { connect, type FrameContext } from "@spacering-net/codeg-extension/frame"
 
 const codeg = await connect()
 const issues = await codeg.request("list", { project: "PROJ" })
@@ -126,12 +127,109 @@ codeg.onContext((context) => console.log(context.locale))
 codeg.autoResize()
 ```
 
+Besides the host methods its extension holds the capabilities for, a frame
+can `call` three window methods that the Codeg window answers itself (API
+1.2, `FRAME_WINDOW_METHODS`): `ui/openUrl {url}` (asks the user, resolves
+`{opened}`), `ui/open {kind: "conversation" | "task" | "folder", id}` and
+`ui/launchPanel {panel, placement?, launch?}` (one of the extension's own
+panels). `call` and `has` go by the `methods` list of `frame/ready`, so on an
+older Codeg `has("ui/openUrl")` is `false` and the call fails with
+`capability_denied`.
+
+A panel opened with `ui/launchPanel` or the declarative `codeg.launchPanel`
+action finds its `launch` value in `context.launch` (`{id, data}`): in the
+first context when it opens, in a `frame/context` when it was open already.
+Each launch has a new `id`; act on an `id` once.
+
+```ts
+let handled: string | undefined
+const onLaunch = (launch: FrameContext["launch"]) => {
+  if (!launch || launch.id === handled) return
+  handled = launch.id
+  openIssue(launch.data)
+}
+onLaunch(codeg.context.launch)
+codeg.onContext((context) => onLaunch(context.launch))
+```
+
+`connect()` applies Codeg's theme to the page (`applyTheme`): its CSS
+variables, dark mode, the root font size from Codeg's zoom
+(`16px × zoom / 100`, so `rem` sizes follow it; 16px when Codeg does not say),
+a `data-ws-surface` attribute on `<html>` while Codeg's workspace
+background is on, and the interface font's file when Codeg sends one
+(`theme.font`: the interface font is one Codeg bundles), registered with
+`FontFace` under its family so `--font-sans` finds it.
+
 `autoResize()` follows the height of the page's `<body>`, growing and
 shrinking with it, so keep the body at its natural height (no
 `height: 100%` or `vh` sizes on it); pass an element to follow that one
 instead. While it follows, the page's root element reserves the room of a
 vertical scrollbar (`scrollbar-gutter: stable`), so a scrollbar coming or
 going does not change the height it asks for.
+
+## UI kit
+
+`@spacering-net/codeg-extension/ui` is Codeg's own components (from Codeg's
+`src/components/ui/`, the same markup and Tailwind classes), so an iframe
+panel looks like Codeg. React 19 is a peer dependency (optional: only panels
+that use the kit need it).
+
+```tsx
+import { connect } from "@spacering-net/codeg-extension/frame"
+import { Badge, Button, Card, CardContent } from "@spacering-net/codeg-extension/ui"
+import { Markdown } from "@spacering-net/codeg-extension/ui/markdown"
+import "@spacering-net/codeg-extension/ui/styles.css"
+
+const codeg = await connect()
+
+function Issue({ issue }: { issue: { key: string; body: string } }) {
+  return (
+    <Card>
+      <CardContent>
+        <Badge variant="secondary">{issue.key}</Badge>
+        {/* A sandboxed panel cannot open links itself: Codeg opens them. */}
+        <Markdown onOpenLink={(url) => void codeg.call("ui/openUrl", { url })}>
+          {issue.body}
+        </Markdown>
+        <Button onClick={() => codeg.request("start", { key: issue.key })}>Start</Button>
+      </CardContent>
+    </Card>
+  )
+}
+```
+
+The CSS, one of:
+
+- `ui/styles.css`: compiled. Tailwind's preflight, the theme and the
+  classes the kit's components use, nothing more. The page's own layout is
+  its own CSS.
+- `ui/theme.css`: for a panel that runs Tailwind CSS v4 itself, and so can
+  write its layout with Tailwind classes as Codeg does. It has the theme
+  (Codeg's `@theme`, dark variant, shadcn's custom variants, default tokens,
+  base styles, scrollbars), no preflight and no utilities; let Tailwind scan
+  the kit's components too:
+
+  ```css
+  @import "tailwindcss";
+  @import "tw-animate-css";
+  @import "@spacering-net/codeg-extension/ui/theme.css";
+  @source "../node_modules/@spacering-net/codeg-extension/dist/ui/components";
+  ```
+
+Fonts come from Codeg: when the interface font is one Codeg bundles (Inter,
+Geist, …), Codeg sends its file with the theme (`theme.font`, Latin subset)
+and `applyTheme` registers it, so `--font-sans` works in the iframe; a
+system font the user picked is there already. CJK text falls back to the
+system's fonts, as in Codeg.
+
+Not in the kit: toasts (use Codeg's `notify/toast`), local storage (an iframe
+panel has no same origin; use `storage/*`), overlay scrollbars (native ones,
+drawn like Codeg's), a combobox (put a `Command` in a `Popover`).
+
+`Markdown` renders GitHub-flavored Markdown (no raw HTML, no syntax
+highlighting, math or diagrams). Images are drawn only from `data:` URLs;
+any other image is a link. A sandboxed panel may not open a plain link:
+pass `onOpenLink` to open it through Codeg.
 
 ## Mount points
 
@@ -163,14 +261,22 @@ src/errors.ts            CodegError, ErrorCode
 src/frame/index.ts       @spacering-net/codeg-extension/frame
 src/spec/index.ts        @spacering-net/codeg-extension/spec
 src/testing/index.ts     @spacering-net/codeg-extension/testing
+src/ui/index.ts          @spacering-net/codeg-extension/ui
+src/ui/markdown.ts       @spacering-net/codeg-extension/ui/markdown
+src/ui/components/       the components: synced from Codeg (never edit), plus table.tsx and markdown.tsx
+src/ui/styles.css        Tailwind entry, compiled to dist/ui/styles.css
+src/ui/theme.css         the theme (its sync-ui section is generated)
+src/ui/SOURCE.json       which Codeg commit the components came from
 src/internal/            the JSON-RPC connection and runtime (not exported)
 src/generated/           generated from Codeg's schemas: never edit
   types.ts               every wire type (named as in Codeg's Rust source)
-  meta.ts                method table, protocol methods, hooks, events, frame constants
+  meta.ts                method table, protocol methods, hooks, events, frame constants, window methods
   host-api.ts            one interface per host API namespace
 schema/                  the schemas and test data the types were generated from
   SOURCE.json            which Codeg commit they came from
 scripts/sync-schema.ts   the generator
+scripts/sync-ui.ts       syncs src/ui from Codeg
+scripts/ui-patches/      what the kit changes in Codeg's components
 ```
 
 ## Keeping in sync with Codeg
@@ -189,6 +295,22 @@ does not matter. It copies every `*.schema.json`, the test vectors and the
 protocol and frame samples into `schema/`, regenerates `src/generated/`, and
 records Codeg's repository, the ref and its commit in `schema/SOURCE.json`.
 
+The UI kit follows Codeg the same way:
+
+```bash
+pnpm run sync-ui --repo /path/to/codeg --ref <tag or commit>          # update src/ui/components, theme.css, SOURCE.json
+pnpm run sync-ui --repo /path/to/codeg --ref <tag or commit> --check  # verify (CI)
+```
+
+It reads each listed component from Codeg's `src/components/ui/`, points
+its imports at the kit, applies its patch in `scripts/ui-patches/` (dialog,
+alert-dialog, dropdown-menu, popover and drawer: they lose what only Codeg's
+window has, like overlay scrollbars, the built-in browser's occlusion and
+window dragging), and regenerates the marked part of `src/ui/theme.css`
+from Codeg's `src/app/globals.css`. When a patch no longer applies, update
+it (`diff -u` of the rewritten and the patched file, paths `a/<name>.tsx`
+and `b/<name>.tsx`).
+
 Versions: the SDK's major version is the host API major version (`api: 1`);
 its minor version follows the method table's `since`.
 
@@ -196,10 +318,11 @@ its minor version follows the method table's `since`.
 
 | Script                 | What                                           |
 | ---------------------- | ---------------------------------------------- |
-| `pnpm run build`       | `tsc` to `dist/` (ESM + `.d.ts`)               |
+| `pnpm run build`       | `tsc` to `dist/` (ESM + `.d.ts`), then the CSS |
 | `pnpm run typecheck`   | `tsc --noEmit` over sources, tests and scripts |
 | `pnpm test`            | vitest                                         |
 | `pnpm run sync-schema` | see above                                      |
+| `pnpm run sync-ui`     | see above                                      |
 | `pnpm run ci`          | typecheck, test, build                         |
 
 Releases: pushing a `v<version>` tag publishes to npm (`.github/workflows/release.yml`, needs the `NPM_TOKEN` secret).

@@ -1,0 +1,38 @@
+--- a/dropdown-menu.tsx
++++ b/dropdown-menu.tsx
+@@ -5,8 +5,6 @@
+ 
+ import { cn } from "../lib/utils.js"
+ import { CheckIcon, ChevronRightIcon } from "lucide-react"
+-import { acquireNativeSurfaceOcclusionFor } from "@/lib/browser/native-surface-occlusion"
+-import { attachRef } from "@/lib/attach-ref"
+ 
+ function DropdownMenu({
+   ...props
+@@ -37,26 +35,11 @@
+   className,
+   align = "start",
+   sideOffset = 4,
+-  ref,
+   ...props
+ }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+-  // Occlusion lease for the built-in browser, held while the menu's DOM
+-  // exists (see dialog.tsx).
+-  const contentRef = React.useCallback(
+-    (node: HTMLDivElement | null) => {
+-      const detach = attachRef(ref, node)
+-      const release = acquireNativeSurfaceOcclusionFor("dropdown-menu", true)
+-      return () => {
+-        release()
+-        detach()
+-      }
+-    },
+-    [ref]
+-  )
+   return (
+     <DropdownMenuPrimitive.Portal>
+       <DropdownMenuPrimitive.Content
+-        ref={contentRef}
+         data-slot="dropdown-menu-content"
+         sideOffset={sideOffset}
+         align={align}

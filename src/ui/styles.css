@@ -1,0 +1,12 @@
+/*
+ * The UI kit's CSS, compiled at build time to dist/ui/styles.css: Tailwind's
+ * preflight, the theme (theme.css) and the utilities the kit's components
+ * use, nothing else. For a panel that does not run Tailwind itself; its own
+ * layout is its own CSS. A panel that runs Tailwind imports theme.css
+ * instead (see there).
+ */
+@import "tailwindcss" source(none);
+@import "tw-animate-css";
+@import "./theme.css";
+
+@source "./components";

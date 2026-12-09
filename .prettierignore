@@ -2,3 +2,9 @@ dist
 schema
 src/generated
 pnpm-lock.yaml
+src/ui/components/*.tsx
+!src/ui/components/markdown.tsx
+!src/ui/components/table.tsx
+src/ui/theme.css
+src/ui/SOURCE.json
+scripts/ui-patches

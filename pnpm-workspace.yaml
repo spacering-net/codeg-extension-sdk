@@ -1,2 +1,9 @@
+overrides:
+  # jsdom (test-only) declares ws ^8.18; <8.23.0 is inside GHSA-37g9-w4hg-h9qr
+  # (memory exhaustion via unbounded automatic pong responses).
+  jsdom>ws: ^8.23.1
+
 allowBuilds:
+  # @tailwindcss/cli's file watcher (build:css).
+  '@parcel/watcher': true
   esbuild: true

@@ -258,6 +258,63 @@ describe("sync-schema", () => {
     ).resolves.toBe(0)
   }, 60_000)
 
+  it("generates the window-method table from x-codeg-window-calls", async () => {
+    const { repo, head } = contractRepo({
+      "frame.schema.json": {
+        ...FRAME,
+        $defs: {
+          OpenUrlParams: {
+            type: "object",
+            properties: { url: { type: "string" } },
+            required: ["url"],
+          },
+          OpenUrlResult: {
+            type: "object",
+            properties: { opened: { type: "boolean" } },
+            required: ["opened"],
+          },
+        },
+        "x-codeg-window-calls": [
+          {
+            name: "ui/openUrl",
+            direction: "frameToHost",
+            kind: "request",
+            summary: "Opens a URL.",
+            since: 2,
+            params: { $ref: "#/$defs/OpenUrlParams" },
+            result: { $ref: "#/$defs/OpenUrlResult" },
+          },
+        ],
+      },
+    })
+    const out = join(scratch, "sdk")
+    await syncSchema({ repo, ref: head, root: out })
+    const meta = readFileSync(join(out, "src", "generated", "meta.ts"), "utf8")
+    expect(meta).toContain(
+      [
+        "export interface FrameWindowMethods {",
+        "  /** Opens a URL. */",
+        '  "ui/openUrl": {',
+        '    kind: "request"',
+        "    params: OpenUrlParams",
+        "    result: OpenUrlResult",
+        "  }",
+        "}",
+      ].join("\n")
+    )
+    expect(meta).toContain(
+      'export const FRAME_WINDOW_METHODS = [\n  "ui/openUrl",\n] as const'
+    )
+    expect(meta).toMatch(/import type \{[^}]*\bOpenUrlParams,[^}]*\} from/)
+
+    // A contract from before API 1.2 has none: an empty table.
+    const older = contractRepo()
+    await syncSchema({ repo: older.repo, ref: older.head, root: out })
+    expect(
+      readFileSync(join(out, "src", "generated", "meta.ts"), "utf8")
+    ).toContain("export const FRAME_WINDOW_METHODS = [\n] as const")
+  }, 60_000)
+
   it("refuses $defs with the same name and different schemas", async () => {
     const { repo, head } = contractRepo({
       "protocol.schema.json": {

@@ -372,6 +372,13 @@ export type MessageBlock =
       message: string
     }
 /**
+ * What a task's work order produces.
+ *
+ * This interface was referenced by `CodegWireTypes`'s JSON-Schema
+ * via the `definition` "TaskDeliverable".
+ */
+export type TaskDeliverable = "changes" | "report"
+/**
  * An event as delivered to an extension: the params of the `event/deliver`
  * notification, `{"event": "<name>", "payload": {…}}`.
  *
@@ -752,6 +759,13 @@ export type NotifyTarget =
       url: string
     }
 /**
+ * What `ui/open` shows.
+ *
+ * This interface was referenced by `CodegWireTypes`'s JSON-Schema
+ * via the `definition` "OpenTargetKind".
+ */
+export type OpenTargetKind = "conversation" | "task" | "folder"
+/**
  * A semantic version (SemVer 2.0), e.g. `1.2.0` or `2.0.0-beta.1`.
  *
  * This interface was referenced by `CodegWireTypes`'s JSON-Schema
@@ -777,6 +791,7 @@ export type PanelHostAction =
   | "codeg.draftMessage"
   | "codeg.openUrl"
   | "codeg.copy"
+  | "codeg.launchPanel"
 /**
  * How a panel is drawn.
  *
@@ -962,6 +977,13 @@ export type SlashCommandScope = "any" | "workspace" | "conversation"
  */
 export type StatusBarAlignment = "left" | "right"
 /**
+ * How a task was completed.
+ *
+ * This interface was referenced by `CodegWireTypes`'s JSON-Schema
+ * via the `definition` "TaskCompletion".
+ */
+export type TaskCompletion = "merged" | "deliveredPr" | "acceptedWithoutMerge"
+/**
  * How a board task changed.
  *
  * This interface was referenced by `CodegWireTypes`'s JSON-Schema
@@ -1090,6 +1112,8 @@ export interface CodegWireTypes {
   FrameBootstrap: FrameBootstrap
   FrameContext: FrameContext
   FrameConversation: FrameConversation
+  FrameFont: FrameFont
+  FrameLaunch: FrameLaunch
   FrameReadyParams: FrameReadyParams
   FrameRequestParams: FrameRequestParams
   FrameResizeParams: FrameResizeParams
@@ -1123,6 +1147,7 @@ export interface CodegWireTypes {
   InitializeResult: InitializeResult
   InstanceId: InstanceId
   Keybinding: Keybinding
+  LaunchPanelParams: LaunchPanelParams
   ListAgentsParams: ListAgentsParams
   ListAutomationsParams: ListAutomationsParams
   ListConversationsParams: ListConversationsParams
@@ -1159,6 +1184,10 @@ export interface CodegWireTypes {
   NotifyTarget: NotifyTarget
   NpxDistribution: NpxDistribution
   OpenPanelParams: OpenPanelParams
+  OpenTargetKind: OpenTargetKind
+  OpenTargetParams: OpenTargetParams
+  OpenUrlParams: OpenUrlParams
+  OpenUrlResult: OpenUrlResult
   Origin: Origin
   PackagePath: PackagePath
   PackageVersion: PackageVersion
@@ -1241,7 +1270,12 @@ export interface CodegWireTypes {
   Task: Task
   TaskChangeKind: TaskChangeKind
   TaskChangedEvent: TaskChangedEvent
+  TaskCompletion: TaskCompletion
+  TaskCreatedBy: TaskCreatedBy
+  TaskDeliverable: TaskDeliverable
   TaskList: TaskList
+  TaskPullRequest: TaskPullRequest
+  TaskSource: TaskSource
   TaskStatus: TaskStatus
   TerminalColors: TerminalColors2
   TerminalThemeContribution: TerminalThemeContribution
@@ -3357,6 +3391,50 @@ export interface CreateTaskParams {
    * whatever the folder has checked out when the task starts.
    */
   baseBranch?: string | null
+  /**
+   * What the task is about (an issue in another system), shown on its
+   * card and detail and named in the pull request its delivery opens.
+   * Codeg records which extension created the task either way
+   * (`Task.createdBy`).
+   */
+  source?: TaskSource | null
+  /**
+   * The start of its work branch's name, at most 80 characters, only
+   * ASCII letters, digits, `.`, `_`, `/` and `-`, and valid in a git
+   * branch name. Codeg appends `-` and six random characters
+   * (`WEB-142-fix-login-k3x9qa`), drawn once and kept, so another Codeg
+   * handling the same issue is very unlikely to push the same branch.
+   * The name used
+   * is `Task.workBranch`. Omitted = `task/<id>`.
+   */
+  branchHint?: string | null
+  /**
+   * What its work order produces; omitted = `changes`. A `report` task's
+   * agent is told to answer in its reply and not to commit.
+   */
+  deliverable?: TaskDeliverable | null
+}
+/**
+ * What a task created by an extension is about: an item in another system
+ * (`WEB-142` in Jira). Shown on the task's card and detail, and named in
+ * the description of a pull request its delivery opens.
+ *
+ * This interface was referenced by `CodegWireTypes`'s JSON-Schema
+ * via the `definition` "TaskSource".
+ */
+export interface TaskSource {
+  /**
+   * What the system is called (`Jira`), 1 to 40 characters.
+   */
+  label: string
+  /**
+   * The item's key there (`WEB-142`), 1 to 80 printable characters.
+   */
+  key: string
+  /**
+   * Where the item is: an `http` or `https` URL of at most 2048 bytes.
+   */
+  url?: string | null
 }
 /**
  * Whether a delete found something to delete.
@@ -3770,6 +3848,33 @@ export interface TaskChangedEvent {
    * where.
    */
   previousStatus?: TaskStatus | null
+  /**
+   * What the extension that created it said it is about (as
+   * `Task.source`).
+   */
+  source?: TaskSource | null
+  /**
+   * The extension that created it with `tasks/create` (as
+   * `Task.createdBy`): an extension can pick out its own tasks without a
+   * `tasks/get` per event.
+   */
+  createdBy?: TaskCreatedBy | null
+}
+/**
+ * The extension that created a task.
+ *
+ * This interface was referenced by `CodegWireTypes`'s JSON-Schema
+ * via the `definition` "TaskCreatedBy".
+ */
+export interface TaskCreatedBy {
+  /**
+   * The extension's id.
+   */
+  extension: string
+  /**
+   * Which copy of an extension: `<publisher>.<name>` for the installed one, `dev:<publisher>.<name>` for a linked development folder.
+   */
+  instance: string
 }
 /**
  * Payload of `git.committed`: Codeg made a commit (from its git panel or a
@@ -4162,6 +4267,12 @@ export interface FrameContext {
    * The conversation the window shows, if any.
    */
   conversation?: FrameConversation | null
+  /**
+   * What the panel was last launched with (`ui/launchPanel`,
+   * `codeg.launchPanel`), if it was. Each launch has a new `id`: act on
+   * an `id` once, however often it comes again.
+   */
+  launch?: FrameLaunch | null
 }
 /**
  * Codeg's theme.
@@ -4173,11 +4284,46 @@ export interface FrameTheme {
   mode: "light" | "dark"
   /**
    * Codeg's CSS custom properties and their current values, e.g.
-   * `{"--background": "oklch(1 0 0)"}`.
+   * `{"--background": "oklch(1 0 0)"}`. Includes `--font-sans` (the
+   * interface font) and, only while Codeg shows a workspace background,
+   * `--ws-surface-alpha` (the panels' opacity, 0.3–1).
    */
   variables: {
     [k: string]: string
   }
+  /**
+   * Codeg's zoom, in percent (80–300; 100 is the default): set the
+   * document's root font size to `16px * zoom / 100`. Absent from older
+   * Codeg versions: treat as 100.
+   */
+  zoom?: number | null
+  /**
+   * The interface font's file, when it is one of Codeg's built-in fonts
+   * (the panel cannot load Codeg's copy itself). Register it under its
+   * `family` with `FontFace` (the SDK's `applyTheme` does), and
+   * `--font-sans` uses it. Absent when the interface font is a system or
+   * user-installed one (the panel has it already), and from older Codeg
+   * versions.
+   */
+  font?: FrameFont | null
+}
+/**
+ * One of Codeg's built-in interface fonts, for the panel to register.
+ *
+ * This interface was referenced by `CodegWireTypes`'s JSON-Schema
+ * via the `definition` "FrameFont".
+ */
+export interface FrameFont {
+  /**
+   * The CSS family name Codeg uses for it, the first family of
+   * `--font-sans`, e.g. `Inter Variable`.
+   */
+  family: string
+  /**
+   * The font's Latin subset (variable weight) as a
+   * `data:font/woff2;base64,…` URL.
+   */
+  data: string
 }
 /**
  * A workspace folder, as a frame sees it.
@@ -4216,6 +4362,23 @@ export interface FrameConversation {
   title?: string | null
 }
 /**
+ * A launch of the panel: the `launch` value of `ui/launchPanel` or
+ * `codeg.launchPanel`.
+ *
+ * This interface was referenced by `CodegWireTypes`'s JSON-Schema
+ * via the `definition` "FrameLaunch".
+ */
+export interface FrameLaunch {
+  /**
+   * This launch's id, new for every launch.
+   */
+  id: string
+  /**
+   * The `launch` value, as the caller sent it.
+   */
+  data: unknown
+}
+/**
  * Params of `frame/ready`: the port is accepted.
  *
  * This interface was referenced by `CodegWireTypes`'s JSON-Schema
@@ -4236,8 +4399,9 @@ export interface FrameReadyParams {
    */
   frameId: string
   /**
-   * The host API methods this frame may call (the frame-callable methods
-   * the extension holds the capabilities for).
+   * The methods this frame may call: the frame-callable host API methods
+   * the extension holds the capabilities for, and the window methods
+   * (`ui/openUrl`, `ui/open`, `ui/launchPanel`).
    */
   methods: string[]
   context: FrameContext1
@@ -4273,6 +4437,12 @@ export interface FrameContext1 {
    * The conversation the window shows, if any.
    */
   conversation?: FrameConversation | null
+  /**
+   * What the panel was last launched with (`ui/launchPanel`,
+   * `codeg.launchPanel`), if it was. Each launch has a new `id`: act on
+   * an `id` once, however often it comes again.
+   */
+  launch?: FrameLaunch | null
 }
 /**
  * Params of `frame/request`: `codeg.request(name, input)` in the frame.
@@ -4331,11 +4501,28 @@ export interface FrameTheme1 {
   mode: "light" | "dark"
   /**
    * Codeg's CSS custom properties and their current values, e.g.
-   * `{"--background": "oklch(1 0 0)"}`.
+   * `{"--background": "oklch(1 0 0)"}`. Includes `--font-sans` (the
+   * interface font) and, only while Codeg shows a workspace background,
+   * `--ws-surface-alpha` (the panels' opacity, 0.3–1).
    */
   variables: {
     [k: string]: string
   }
+  /**
+   * Codeg's zoom, in percent (80–300; 100 is the default): set the
+   * document's root font size to `16px * zoom / 100`. Absent from older
+   * Codeg versions: treat as 100.
+   */
+  zoom?: number | null
+  /**
+   * The interface font's file, when it is one of Codeg's built-in fonts
+   * (the panel cannot load Codeg's copy itself). Register it under its
+   * `family` with `FontFace` (the SDK's `applyTheme` does), and
+   * `--font-sans` uses it. Absent when the interface font is a system or
+   * user-installed one (the panel has it already), and from older Codeg
+   * versions.
+   */
+  font?: FrameFont | null
 }
 /**
  * Params of `conversations/get`.
@@ -5224,6 +5411,30 @@ export interface NavBadgeUpdate {
   tone?: NavBadgeTone | null
 }
 /**
+ * Params of `ui/launchPanel` (and of the declarative action
+ * `codeg.launchPanel`).
+ *
+ * This interface was referenced by `CodegWireTypes`'s JSON-Schema
+ * via the `definition` "LaunchPanelParams".
+ */
+export interface LaunchPanelParams {
+  /**
+   * The panel's `id` in this extension's manifest (only the extension's
+   * own panels).
+   */
+  panel: string
+  /**
+   * Where to open it (one of its placements); omitted = its first one.
+   */
+  placement?: PanelPlacement | null
+  /**
+   * Handed to an iframe panel as `FrameContext.launch.data` (at most
+   * 4096 bytes as JSON): in `frame/ready` when the panel opens, in a
+   * `frame/context` when it is open already.
+   */
+  launch?: unknown
+}
+/**
  * Params of `agents/list`.
  *
  * This interface was referenced by `CodegWireTypes`'s JSON-Schema
@@ -5852,6 +6063,50 @@ export interface OpenPanelParams {
   folderId?: string | null
 }
 /**
+ * Params of `ui/open`.
+ *
+ * This interface was referenced by `CodegWireTypes`'s JSON-Schema
+ * via the `definition` "OpenTargetParams".
+ */
+export interface OpenTargetParams {
+  /**
+   * What `ui/open` shows.
+   */
+  kind: "conversation" | "task" | "folder"
+  /**
+   * Its id (`conversationId`, `taskId` or `folderId`).
+   */
+  id: string
+}
+/**
+ * Params of `ui/openUrl`.
+ *
+ * This interface was referenced by `CodegWireTypes`'s JSON-Schema
+ * via the `definition` "OpenUrlParams".
+ */
+export interface OpenUrlParams {
+  /**
+   * The address: `http:`, `https:`, `mailto:` or `tel:`. Codeg shows it in
+   * full and asks the user first, unless they always allow its web site
+   * for this extension (`mailto:` and `tel:` are asked every time). Other
+   * schemes are refused.
+   */
+  url: string
+}
+/**
+ * Result of `ui/openUrl`.
+ *
+ * This interface was referenced by `CodegWireTypes`'s JSON-Schema
+ * via the `definition` "OpenUrlResult".
+ */
+export interface OpenUrlResult {
+  /**
+   * `true` when it was opened; `false` when the user said no, or a newer
+   * `ui/openUrl` from the same frame took the question's place.
+   */
+  opened: boolean
+}
+/**
  * Where a panel is shown when it makes a request.
  *
  * This interface was referenced by `CodegWireTypes`'s JSON-Schema
@@ -6471,6 +6726,51 @@ export interface Task {
    * When it finished (Unix epoch milliseconds).
    */
   finishedAt?: number | null
+  /**
+   * What the extension that created it said it is about (`tasks/create`
+   * `source`).
+   */
+  source?: TaskSource | null
+  /**
+   * The extension that created it with `tasks/create`; absent for a task
+   * made any other way. Recorded by Codeg, not by the extension.
+   */
+  createdBy?: TaskCreatedBy | null
+  /**
+   * The pull request its work went into: for a task in review, the one its
+   * next delivery pushes into; for a finished one, the one it finished in
+   * (or opened before it was landed another way).
+   */
+  pullRequest?: TaskPullRequest | null
+  /**
+   * How it was completed (status `done`); absent while it is not, and on
+   * tasks completed before Codeg recorded it.
+   */
+  completion?: TaskCompletion | null
+  /**
+   * The commit its work was merged as (completion `merged`).
+   */
+  mergeCommit?: string | null
+  /**
+   * What a task's work order produces.
+   */
+  deliverable?: "changes" | "report"
+}
+/**
+ * A pull request (or merge request) a task's work went into.
+ *
+ * This interface was referenced by `CodegWireTypes`'s JSON-Schema
+ * via the `definition` "TaskPullRequest".
+ */
+export interface TaskPullRequest {
+  /**
+   * Its web address.
+   */
+  url: string
+  /**
+   * Its number, when Codeg recorded it.
+   */
+  number?: number | null
 }
 /**
  * One page of `tasks/list`.

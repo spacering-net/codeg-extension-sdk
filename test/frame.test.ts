@@ -5,6 +5,7 @@ import {
   connect,
   ErrorCode,
   FRAME,
+  FRAME_WINDOW_METHODS,
   readBootstrap,
   type ConnectOptions,
   type FrameClient,
@@ -19,6 +20,7 @@ import { sample, sampleText } from "./helpers/samples.js"
 interface FakeRoot {
   props: Map<string, string>
   classes: Set<string>
+  attributes: Map<string, string>
   element: HTMLElement
 }
 
@@ -26,6 +28,7 @@ function fakeRoot(): FakeRoot {
   const props = new Map<string, string>()
   const priorities = new Map<string, string>()
   const classes = new Set<string>()
+  const attributes = new Map<string, string>()
   const element = {
     style: {
       setProperty(name: string, value: string, priority = ""): void {
@@ -53,9 +56,20 @@ function fakeRoot(): FakeRoot {
         return on
       },
     },
+    setAttribute(name: string, value: string): void {
+      attributes.set(name, value)
+    },
+    removeAttribute(name: string): void {
+      attributes.delete(name)
+    },
     scrollHeight: 480,
   }
-  return { props, classes, element: element as unknown as HTMLElement }
+  return {
+    props,
+    classes,
+    attributes,
+    element: element as unknown as HTMLElement,
+  }
 }
 
 function fakeDocument(bootstrap: string | undefined, root = fakeRoot()) {
@@ -181,7 +195,7 @@ describe("frame bridge", () => {
     expect(client.panel).toBe("board")
     expect(client.instance).toBe("acme.jira")
     expect(client.frameId).toBe("f-1")
-    expect(client.api).toEqual({ major: 1, minor: 0 })
+    expect(client.api).toEqual(ready.api)
     expect(client.methods).toEqual(ready.methods)
     expect(client.context).toEqual(ready.context)
     expect(client.revoked).toBe(false)
@@ -247,6 +261,63 @@ describe("frame bridge", () => {
     expect(host.received.some((m) => m.method === "tasks/create")).toBe(false)
   })
 
+  it("calls the window methods Codeg lists in frame/ready", async () => {
+    const { client, host } = await connected()
+    for (const method of FRAME_WINDOW_METHODS) {
+      expect(client.has(method)).toBe(true)
+    }
+    const expected = sample("frame-window-call.json") as {
+      method: "ui/openUrl"
+      params: { url: string }
+    }
+    const opened = client.call(expected.method, expected.params)
+    const sent = await host.next("ui/openUrl")
+    expect(sent).toMatchObject({
+      method: expected.method,
+      params: expected.params,
+    })
+    host.send({
+      ...(sample("frame-window-call-result.json") as object),
+      id: sent.id,
+    })
+    await expect(opened).resolves.toEqual({ opened: true })
+  })
+
+  it("refuses a window method an older Codeg did not list", async () => {
+    const { doc } = fakeDocument(sampleText("frame-bootstrap.json"))
+    const { parent, posted } = fakeParent()
+    const pending = connect({ document: doc, parent })
+    const port = posted[0]?.ports[0]
+    if (port === undefined) throw new Error("no port was posted")
+    const host = fakeHost(port)
+    const ready = sample("frame-ready.json") as {
+      params: { methods: string[]; api: unknown }
+    }
+    host.send({
+      ...ready,
+      params: {
+        ...ready.params,
+        api: { major: 1, minor: 1 },
+        methods: ready.params.methods.filter((m) => !m.startsWith("ui/")),
+      },
+    })
+    const client = await pending
+    cleanups.push(() => {
+      client.close()
+      host.close()
+    })
+    expect(client.has("ui/launchPanel")).toBe(false)
+    await expect(
+      client.call("ui/launchPanel", { panel: "page", launch: { key: "X-1" } })
+    ).rejects.toMatchObject({ code: ErrorCode.CapabilityDenied })
+    await expect(
+      client.call("ui/open", { kind: "task", id: "7" })
+    ).rejects.toMatchObject({ code: ErrorCode.CapabilityDenied })
+    expect(
+      host.received.some((m) => m.method?.toString().startsWith("ui/"))
+    ).toBe(false)
+  })
+
   it("updates the context and calls listeners on frame/context", async () => {
     const { client, host, root } = await connected()
     const seen = new Promise<FrameContext>((resolve) => {
@@ -256,6 +327,7 @@ describe("frame bridge", () => {
     host.send(pushed)
     await expect(seen).resolves.toEqual(pushed.params)
     expect(client.context).toEqual(pushed.params)
+    expect(client.context.launch?.id).toBe("3f1c2a9e-launch")
     // The new theme replaced the old one.
     expect(root.classes.has("dark")).toBe(false)
     expect(root.props.get("--background")).toBe("oklch(1 0 0)")
@@ -537,5 +609,161 @@ describe("frame bridge", () => {
     expect(root.props.has("--ring")).toBe(false)
     expect(root.classes.has("dark")).toBe(false)
     expect(root.props.get("color-scheme")).toBe("light")
+  })
+
+  it("applyTheme sizes the root font from the theme's zoom, and leaves it without one", () => {
+    const root = fakeRoot()
+    const theme = (zoom?: number): FrameContext["theme"] =>
+      zoom === undefined
+        ? { mode: "light", variables: {} }
+        : { mode: "light", variables: {}, zoom }
+    applyTheme({ theme: theme(), locale: "en" }, root.element)
+    expect(root.props.has("font-size")).toBe(false)
+    applyTheme({ theme: theme(110), locale: "en" }, root.element)
+    expect(root.props.get("font-size")).toBe("17.6px")
+    applyTheme({ theme: theme(80), locale: "en" }, root.element)
+    expect(root.props.get("font-size")).toBe("12.8px")
+    applyTheme({ theme: theme(300), locale: "en" }, root.element)
+    expect(root.props.get("font-size")).toBe("48px")
+    // An older Codeg (no zoom) after one that sent it: back to 16px.
+    applyTheme({ theme: theme(), locale: "en" }, root.element)
+    expect(root.props.has("font-size")).toBe(false)
+  })
+
+  it("applyTheme keeps a font size the page set after a zoom, when zoom goes away", () => {
+    const root = fakeRoot()
+    applyTheme(
+      { theme: { mode: "light", variables: {}, zoom: 110 }, locale: "en" },
+      root.element
+    )
+    root.element.style.setProperty("font-size", "20px")
+    applyTheme(
+      { theme: { mode: "light", variables: {} }, locale: "en" },
+      root.element
+    )
+    expect(root.props.get("font-size")).toBe("20px")
+  })
+
+  it("applyTheme leaves a font size it did not set", () => {
+    const root = fakeRoot()
+    root.element.style.setProperty("font-size", "14px")
+    applyTheme(
+      { theme: { mode: "light", variables: {} }, locale: "en" },
+      root.element
+    )
+    expect(root.props.get("font-size")).toBe("14px")
+  })
+
+  it("applyTheme marks the root data-ws-surface while the theme has --ws-surface-alpha", () => {
+    const root = fakeRoot()
+    applyTheme(
+      {
+        theme: { mode: "light", variables: { "--ws-surface-alpha": "0.4" } },
+        locale: "en",
+      },
+      root.element
+    )
+    expect(root.attributes.get("data-ws-surface")).toBe("")
+    expect(root.props.get("--ws-surface-alpha")).toBe("0.4")
+    // The background turned off: the variable is gone, and so is the mark.
+    applyTheme(
+      { theme: { mode: "light", variables: {} }, locale: "en" },
+      root.element
+    )
+    expect(root.attributes.has("data-ws-surface")).toBe(false)
+    expect(root.props.has("--ws-surface-alpha")).toBe(false)
+  })
+
+  describe("applyTheme and the theme's font", () => {
+    /** A fake `FontFace` and `document.fonts`, recording what is added. */
+    function fakeFonts(failLoad = false) {
+      class FakeFontFace {
+        family: string
+        source: string
+        descriptors: unknown
+        loads = 0
+        constructor(family: string, source: string, descriptors: unknown) {
+          this.family = family
+          this.source = source
+          this.descriptors = descriptors
+        }
+        load(): Promise<this> {
+          this.loads += 1
+          return failLoad
+            ? Promise.reject(new Error("bad font"))
+            : Promise.resolve(this)
+        }
+      }
+      vi.stubGlobal("FontFace", FakeFontFace)
+      const added: FakeFontFace[] = []
+      const element = Object.assign(fakeRoot().element, {
+        ownerDocument: {
+          fonts: { add: (face: FakeFontFace) => added.push(face) },
+        },
+      }) as unknown as HTMLElement
+      return { element, added }
+    }
+    const font = {
+      family: "Inter Variable",
+      data: "data:font/woff2;base64,d09GMg==",
+    }
+    const withFont = (value?: typeof font): FrameContext => ({
+      theme:
+        value === undefined
+          ? { mode: "light", variables: {} }
+          : { mode: "light", variables: {}, font: value },
+      locale: "en",
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it("registers the font once per family and file, and loads it", () => {
+      const { element, added } = fakeFonts()
+      applyTheme(withFont(font), element)
+      expect(added).toHaveLength(1)
+      expect(added[0]).toMatchObject({
+        family: "Inter Variable",
+        source: `url(${font.data})`,
+        descriptors: { weight: "100 900", style: "normal" },
+        loads: 1,
+      })
+      // The same font again (every frame/context has it): nothing new.
+      applyTheme(withFont(font), element)
+      applyTheme(withFont({ ...font }), element)
+      expect(added).toHaveLength(1)
+      // Another font: added too; the earlier one stays.
+      applyTheme(
+        withFont({
+          family: "Geist Variable",
+          data: "data:font/woff2;base64,AA==",
+        }),
+        element
+      )
+      expect(added.map((face) => face.family)).toEqual([
+        "Inter Variable",
+        "Geist Variable",
+      ])
+    })
+
+    it("adds nothing without a font (a system font, an older Codeg)", () => {
+      const { element, added } = fakeFonts()
+      applyTheme(withFont(), element)
+      applyTheme(withFont({ family: "", data: "" }), element)
+      expect(added).toHaveLength(0)
+    })
+
+    it("ignores a font that fails to load", async () => {
+      const { element, added } = fakeFonts(true)
+      applyTheme(withFont(font), element)
+      expect(added).toHaveLength(1)
+      await Promise.resolve()
+    })
+
+    it("does nothing where there is no FontFace", () => {
+      const root = fakeRoot()
+      expect(() => applyTheme(withFont(font), root.element)).not.toThrow()
+    })
   })
 })

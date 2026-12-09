@@ -9,8 +9,9 @@
  * waits for `frame/ready`. From then on the panel talks JSON-RPC 2.0 over the
  * port: `request(name, input)` goes to the extension's process
  * (`panel/request` for this panel), `call(method, params)` to the host API
- * methods a frame may call, and Codeg pushes context changes (theme, locale,
- * workspace, conversation) without rebuilding the iframe.
+ * methods a frame may call and to the window methods (`ui/openUrl`,
+ * `ui/open`, `ui/launchPanel`), and Codeg pushes context changes (theme,
+ * locale, workspace, conversation, launch) without rebuilding the iframe.
  *
  * Runs in the browser: it does not import anything Node-only.
  */
@@ -21,6 +22,7 @@ import { CodegError, ErrorCode } from "../errors.js"
 import {
   FRAME,
   type FrameHostMethodName,
+  type FrameWindowMethods,
   type HostMethods,
 } from "../generated/meta.js"
 import type {
@@ -35,16 +37,24 @@ import type {
 } from "../generated/types.js"
 import { JsonRpcConnection, type MessageChannelLike } from "../internal/rpc.js"
 
-export { FRAME, FRAME_HOST_METHODS } from "../generated/meta.js"
+export {
+  FRAME,
+  FRAME_HOST_METHODS,
+  FRAME_WINDOW_METHODS,
+} from "../generated/meta.js"
 export type {
   FrameDirection,
   FrameHostMethodName,
   FrameMethods,
+  FrameWindowMethodName,
+  FrameWindowMethods,
 } from "../generated/meta.js"
 export type {
+  EmptyResult,
   FrameBootstrap,
   FrameContext,
   FrameConversation,
+  FrameLaunch,
   FrameReadyParams,
   FrameRequestParams,
   FrameResizeParams,
@@ -53,11 +63,27 @@ export type {
   FrameTheme,
   FrameWindowMessage,
   FrameWorkspace,
+  LaunchPanelParams,
+  OpenTargetKind,
+  OpenTargetParams,
+  OpenUrlParams,
+  OpenUrlResult,
+  PanelPlacement,
   ThemeMode,
 } from "../generated/types.js"
 export { CodegError, ErrorCode, isCodegError } from "../errors.js"
 export type { CallOptions } from "../call-options.js"
 export type { Disposable } from "../disposable.js"
+
+/**
+ * Params and result of every method a frame may {@link FrameClient.call}:
+ * the frame-callable host API methods and the window methods.
+ */
+export type FrameCallMethods = Pick<HostMethods, FrameHostMethodName> &
+  FrameWindowMethods
+
+/** The name of a method a frame may {@link FrameClient.call}. */
+export type FrameCallName = keyof FrameCallMethods
 
 /** The connected bridge of one iframe panel. */
 export interface FrameClient {
@@ -69,9 +95,16 @@ export interface FrameClient {
   readonly panel: string
   /** This iframe's id; it changes when the iframe is rebuilt. */
   readonly frameId: string
-  /** The host methods this frame may call (frame-callable and granted). */
+  /**
+   * The methods this frame may call: the frame-callable host methods it
+   * holds the capabilities for, and the window methods this Codeg answers.
+   */
   readonly methods: readonly string[]
-  /** The current context; updated before `onContext` listeners run. */
+  /**
+   * The current context; updated before `onContext` listeners run. Its
+   * `launch` is what the panel was last launched with (`ui/launchPanel`,
+   * `codeg.launchPanel`), if it was: act on each `launch.id` once.
+   */
   readonly context: FrameContext
   /** Whether the port was revoked (calls fail from then on). */
   readonly revoked: boolean
@@ -85,14 +118,19 @@ export interface FrameClient {
     input?: unknown,
     options?: CallOptions
   ): Promise<T>
-  /** Calls a host API method a frame may call. */
-  call<M extends FrameHostMethodName>(
+  /**
+   * Calls a host API method a frame may call, or a window method
+   * (`ui/openUrl`, `ui/open`, `ui/launchPanel`). Fails with
+   * `capability_denied` unless it is in {@link methods} (an older Codeg
+   * does not answer the window methods: check with {@link has}).
+   */
+  call<M extends FrameCallName>(
     method: M,
-    params: HostMethods[M]["params"],
+    params: FrameCallMethods[M]["params"],
     options?: CallOptions
-  ): Promise<HostMethods[M]["result"]>
+  ): Promise<FrameCallMethods[M]["result"]>
   /** Whether this frame may call the method (it is in {@link methods}). */
-  has(method: FrameHostMethodName | (string & {})): boolean
+  has(method: FrameCallName | (string & {})): boolean
   /** Called with the new context when Codeg pushes one (`frame/context`). */
   onContext(listener: (context: FrameContext) => void): Disposable
   /** Called once when Codeg revokes the port (`frame/revoked`). */
@@ -326,11 +364,11 @@ export function connect(options?: ConnectOptions): Promise<FrameClient> {
           callOptions
         ) as Promise<T>
       },
-      call<M extends FrameHostMethodName>(
+      call<M extends FrameCallName>(
         method: M,
-        callParams: HostMethods[M]["params"],
+        callParams: FrameCallMethods[M]["params"],
         callOptions?: CallOptions
-      ): Promise<HostMethods[M]["result"]> {
+      ): Promise<FrameCallMethods[M]["result"]> {
         if (revoked) return Promise.reject(revokedError())
         if (!params.methods.includes(method)) {
           return Promise.reject(
@@ -344,7 +382,7 @@ export function connect(options?: ConnectOptions): Promise<FrameClient> {
           method,
           callParams ?? {},
           callOptions
-        ) as Promise<HostMethods[M]["result"]>
+        ) as Promise<FrameCallMethods[M]["result"]>
       },
       has(method: string): boolean {
         return !revoked && params.methods.includes(method)
@@ -590,10 +628,64 @@ function createResizeDamper(): {
 
 /** The CSS variables `applyTheme` set on each element, to clear stale ones. */
 const appliedVariables = new WeakMap<object, Set<string>>()
+/** The elements `applyTheme` gave a font size (from the theme's zoom). */
+const zoomedElements = new WeakMap<object, string>()
+
+/** The custom property that tells the workspace background is on. */
+const WS_SURFACE_ALPHA = "--ws-surface-alpha"
+
+/** The fonts `applyTheme` registered, per document, by family and file. */
+const addedFonts = new WeakMap<object, Set<string>>()
+
+/**
+ * Registers the interface font Codeg sent (`theme.font`) with the document
+ * of `target`, once per family and file. Older faces stay: the family name
+ * picks the newest.
+ */
+function addFont(
+  font: FrameContext["theme"]["font"],
+  target: HTMLElement
+): void {
+  if (
+    font == null ||
+    typeof font.family !== "string" ||
+    typeof font.data !== "string" ||
+    font.family === "" ||
+    font.data === ""
+  ) {
+    return
+  }
+  const FontFaceClass = globalThis.FontFace
+  const fonts = (target.ownerDocument ?? globalThis.document)?.fonts
+  if (FontFaceClass === undefined || fonts === undefined) return
+  const added = addedFonts.get(fonts) ?? new Set<string>()
+  addedFonts.set(fonts, added)
+  const key = `${font.family}\n${font.data}`
+  if (added.has(key)) return
+  added.add(key)
+  try {
+    const face = new FontFaceClass(font.family, `url(${font.data})`, {
+      weight: "100 900",
+      style: "normal",
+    })
+    fonts.add(face)
+    face.load().catch(() => {})
+  } catch {
+    // A file the browser cannot read: the fallback fonts stay.
+  }
+}
 
 /**
  * Sets Codeg's theme on an element: its CSS variables, and the `dark`
- * class / `color-scheme` for the mode.
+ * class / `color-scheme` for the mode. With the theme's `zoom` (Codeg's
+ * interface zoom, a percentage), its font size is `16px × zoom / 100`, so
+ * `rem` sizes follow Codeg's zoom; without one it is left alone (16px). The
+ * `data-ws-surface` attribute is there while Codeg's workspace background is
+ * on (the theme has `--ws-surface-alpha`), for the UI kit's translucent
+ * surfaces, and goes when it is turned off. The theme's `font` (the
+ * interface font's file, when it is one Codeg bundles) is registered with
+ * the element's document as a `FontFace` under its family, so
+ * `--font-sans` finds it.
  */
 export function applyTheme(context: FrameContext, element?: HTMLElement): void {
   const target = element ?? globalThis.document?.documentElement
@@ -613,6 +705,30 @@ export function applyTheme(context: FrameContext, element?: HTMLElement): void {
   const dark = context.theme.mode === "dark"
   target.classList.toggle("dark", dark)
   target.style.setProperty("color-scheme", dark ? "dark" : "light")
+
+  // Older Codeg versions do not send it.
+  const zoom = context.theme.zoom
+  if (typeof zoom === "number" && Number.isFinite(zoom) && zoom > 0) {
+    const size = `${(16 * zoom) / 100}px`
+    target.style.setProperty("font-size", size)
+    zoomedElements.set(target, size)
+  } else if (zoomedElements.has(target)) {
+    // Only the size set here: one the page set since then stays.
+    if (
+      target.style.getPropertyValue("font-size") === zoomedElements.get(target)
+    )
+      target.style.removeProperty("font-size")
+    zoomedElements.delete(target)
+  }
+
+  if (typeof variables[WS_SURFACE_ALPHA] === "string") {
+    target.setAttribute("data-ws-surface", "")
+  } else {
+    target.removeAttribute("data-ws-surface")
+  }
+
+  // Older Codeg versions, and system fonts, have none.
+  addFont(context.theme.font, target)
 }
 
 /** What `frame/ready` carried, for code that keeps its own state. */

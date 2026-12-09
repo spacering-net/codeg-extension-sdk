@@ -52,3 +52,28 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run sync-schema --repo codeg --ref ${{ steps.source.outputs.commit }} --check
+
+  ui:
+    name: UI kit in sync with Codeg
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the pinned Codeg commit
+        id: source
+        run: echo "commit=$(node -p "require('./src/ui/SOURCE.json').commit")" >> "$GITHUB_OUTPUT"
+      # sync-ui reads with `git show`, so only the history matters, not
+      # what is checked out.
+      - uses: actions/checkout@v4
+        with:
+          repository: spacering-net/codeg
+          ref: ${{ steps.source.outputs.commit }}
+          path: codeg
+          fetch-depth: 0
+          sparse-checkout: src/components/ui
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run sync-ui --repo codeg --ref ${{ steps.source.outputs.commit }} --check

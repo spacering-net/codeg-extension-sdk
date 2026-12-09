@@ -17,7 +17,11 @@
  * extensions need no dependency on it.
  */
 
-import type { PanelPost, PanelStatePatch } from "../generated/types.js"
+import type {
+  PanelPlacement,
+  PanelPost,
+  PanelStatePatch,
+} from "../generated/types.js"
 
 export type {
   PanelPost,
@@ -198,6 +202,12 @@ export const HostAction = {
   openUrl: "codeg.openUrl",
   /** Copies text to the clipboard. */
   copy: "codeg.copy",
+  /**
+   * Opens one of the extension's own panels in the Codeg window (API 1.2);
+   * an iframe panel gets `launch` as its context's `launch.data`. Only when
+   * pressed: Codeg refuses it from a `watch` or a follow-up action.
+   */
+  launchPanel: "codeg.launchPanel",
 } as const
 
 /** The name of one of Codeg's actions. */
@@ -223,6 +233,14 @@ export interface HostActionParams {
   }
   "codeg.openUrl": { url: DynamicValue<string> }
   "codeg.copy": { text: DynamicValue<string> }
+  "codeg.launchPanel": {
+    /** The panel's `id` in this extension's manifest. */
+    panel: DynamicValue<string>
+    /** Where to open it (one of its placements); default: its first one. */
+    placement?: DynamicValue<PanelPlacement>
+    /** Handed to an iframe panel as `context.launch.data` (at most 4 KB as JSON). */
+    launch?: DynamicValue
+  }
 }
 
 // ---------------------------------------------------------------------------

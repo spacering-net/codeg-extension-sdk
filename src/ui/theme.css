@@ -1,0 +1,338 @@
+/*
+ * The Codeg theme of @spacering-net/codeg-extension/ui, for Tailwind CSS v4.
+ *
+ * For an extension that runs Tailwind itself: import it after Tailwind, and
+ * let Tailwind scan the kit's components as well as your own code:
+ *
+ *   @import "tailwindcss";
+ *   @import "tw-animate-css";
+ *   @import "@spacering-net/codeg-extension/ui/theme.css";
+ *   @source "../node_modules/@spacering-net/codeg-extension/dist/ui/components";
+ *
+ * It holds no preflight and no utilities: Codeg's `@theme` (colors, radius
+ * scale, `text-2xs` / `text-3xs`), the dark variant and shadcn's custom
+ * variants, the tokens a page has before Codeg's theme arrives (Codeg sends
+ * its own with `frame/ready` and `applyTheme` sets them on <html>), the base
+ * styles of the page and Codeg's thin scrollbars. Without Tailwind of your
+ * own, use styles.css (this plus the classes the kit's components use).
+ */
+@import "shadcn/tailwind.css";
+
+/* sync-ui:begin (generated from Codeg's src/app/globals.css by scripts/sync-ui.ts; do not edit) */
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: var(--font-sans);
+  /* An emoji's own fonts (`font-emoji`), and no generic family after them:
+     with `sans-serif` anywhere in its stack — the interface's ends on it —
+     WebKit took six seconds to first draw the two dozen emoji of the face
+     editor's page in the desktop's webview, even with the emoji font named
+     first; without it, milliseconds. A glyph none of these has still falls
+     back to the system's. */
+  --font-emoji:
+    "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji",
+    "Segoe UI Symbol", system-ui;
+  --color-activity-rail: var(--activity-rail);
+  --color-activity-ring: var(--activity-ring);
+  --color-activity-ring-done: var(--activity-ring-done);
+  --color-activity-ring-live: var(--activity-ring-live);
+  --color-activity-accent: var(--activity-accent);
+  --color-activity-surface: var(--activity-surface);
+  --color-activity-muted-strong: var(--activity-muted-strong);
+  --color-activity-secondary: var(--activity-secondary);
+  --color-activity-capsule: var(--activity-capsule);
+  --color-activity-capsule-hover: var(--activity-capsule-hover);
+  --color-activity-capsule-danger: var(--activity-capsule-danger);
+  --color-tone-success: var(--tone-success);
+  --color-tone-danger: var(--tone-danger);
+  --color-tone-danger-surface: var(--tone-danger-surface);
+  --color-tone-warning: var(--tone-warning);
+  --color-tone-info: var(--tone-info);
+  --color-diff-added: var(--diff-added-bg);
+  --color-diff-deleted: var(--diff-deleted-bg);
+  --color-diff-modified: var(--diff-modified-bg);
+  --color-diff-added-fg: var(--diff-added-fg);
+  --color-diff-deleted-fg: var(--diff-deleted-fg);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  /* 圆角刻度采用 shadcn 现行的**乘法式**（旧版是 calc(var(--radius) ± Npx) 的加减法）。
+     换过来有两个理由：
+     1. 外观设置页的圆角滑块会把 --radius 调到任意值，加减法在小值处会算出负数
+        （--radius: 0 → --radius-sm: -4px），比例整个失真；乘法式全程等比、永不越界。
+     2. 缩放档位（80%–150%）会改 html 的 font-size，而 --radius 是 rem 单位。加减法
+        混用 rem 与固定 px，缩放时圆角比例会漂；乘法式让圆角随缩放等比放大。
+     在默认 --radius: 0.625rem、100% 缩放下两种写法逐像素相同（6/8/10/14/18/22/26px），
+     所以这次迁移在默认配置上零视觉差异。 */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+@utility text-2xs {
+  font-size: 0.6875rem; /* 11px @100% */
+}
+@utility text-3xs {
+  font-size: 0.625rem; /* 10px @100% */
+}
+
+:root {
+  --font-sans:
+    "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --radius: 0.625rem;
+}
+
+:root:not([data-theme]) {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.58 0.22 27);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.809 0.105 251.813);
+  --chart-2: oklch(0.623 0.214 259.815);
+  --chart-3: oklch(0.546 0.245 262.881);
+  --chart-4: oklch(0.488 0.243 264.376);
+  --chart-5: oklch(0.424 0.199 265.638);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.94 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+}
+
+:root:not([data-theme]).dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.87 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.371 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.809 0.105 251.813);
+  --chart-2: oklch(0.623 0.214 259.815);
+  --chart-3: oklch(0.546 0.245 262.881);
+  --chart-4: oklch(0.488 0.243 264.376);
+  --chart-5: oklch(0.424 0.199 265.638);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.87 0 0);
+  --sidebar-primary-foreground: oklch(0.205 0 0);
+  --sidebar-accent: oklch(0.28 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+}
+
+:root {
+  --activity-rail: color-mix(in oklab, var(--foreground) 12%, transparent);
+  --activity-ring: color-mix(in oklab, var(--foreground) 45%, transparent);
+  --activity-ring-done: color-mix(in oklab, var(--foreground) 22%, transparent);
+  --activity-ring-live: var(--activity-accent);
+  /* 没有 data-theme 时的兜底；各预设的值在 .dark 之后那段。 */
+  --activity-accent: var(--primary);
+  --activity-surface: var(--muted);
+  /* --muted-foreground 在 --muted 底上只有约 4.3:1：详情框和灰底小标签里的次要文字
+     改用它（向前景色略收），见下方 .activity-detail-box。 */
+  --activity-muted-strong: color-mix(
+    in oklab,
+    var(--muted-foreground) 88%,
+    var(--foreground)
+  );
+  /* 非文本步骤的标签、描述、命令行、路径和数字：保留半透明的次要层级，
+     比原先的 85% 略清楚；标签用字重区分，避免抢过正文。 */
+  --activity-secondary: color-mix(
+    in oklab,
+    var(--muted-foreground) 90%,
+    transparent
+  );
+  /* 「执行过程」头部胶囊的底：同用户消息气泡（bg-secondary），彩色预设下跟气泡一样带
+     主题色调。悬停是同一种颜色向前景色收 6%（亮色加深、暗色提亮），不换成别的灰；再深
+     胶囊里的次要文字就不到 4.5:1 了。开图时同气泡一样转半透明，见
+     [data-workspace-bg="on"]。胶囊里的次要文字用 --activity-muted-strong，12 套预设明暗
+     下静止 ≥ 5.3:1、悬停 ≥ 4.6:1。 */
+  --activity-capsule: var(--secondary);
+  --activity-capsule-hover: color-mix(
+    in oklab,
+    var(--secondary),
+    var(--foreground) 6%
+  );
+  /* 胶囊里「N 次失败」的红：--destructive 在气泡底上只有约 4.3:1，向前景色收 15%
+     （暗色下是提亮），胶囊静止和悬停时都 ≥ 4.9:1。 */
+  --activity-capsule-danger: color-mix(
+    in oklab,
+    var(--tone-danger) 85%,
+    var(--foreground)
+  );
+  --tone-success: oklch(0.52 0.13 150);
+  --tone-danger: var(--destructive);
+  --tone-danger-surface: color-mix(
+    in oklab,
+    var(--destructive) 8%,
+    var(--background)
+  );
+  --tone-warning: oklch(0.53 0.12 65);
+  --tone-info: oklch(0.58 0.13 255);
+  --diff-added-bg: color-mix(in oklab, var(--tone-success) 10%, transparent);
+  --diff-deleted-bg: color-mix(in oklab, var(--tone-danger) 10%, transparent);
+  --diff-modified-bg: color-mix(in oklab, var(--tone-info) 10%, transparent);
+  /* diff 行首的 + / −：画在同色系的行底上，向前景色收两成才够 4.5:1
+     （暗色下是提亮）。 */
+  --diff-added-fg: color-mix(
+    in oklab,
+    var(--tone-success) 80%,
+    var(--foreground)
+  );
+  --diff-deleted-fg: color-mix(
+    in oklab,
+    var(--tone-danger) 80%,
+    var(--foreground)
+  );
+}
+
+.dark {
+  --tone-success: oklch(0.74 0.15 150);
+  --tone-danger-surface: color-mix(
+    in oklab,
+    var(--destructive) 12%,
+    var(--background)
+  );
+  --tone-warning: oklch(0.8 0.14 80);
+  --tone-info: oklch(0.74 0.12 255);
+  --diff-added-bg: color-mix(in oklab, var(--tone-success) 14%, transparent);
+  --diff-deleted-bg: color-mix(in oklab, var(--tone-danger) 14%, transparent);
+  --diff-modified-bg: color-mix(in oklab, var(--tone-info) 14%, transparent);
+}
+/* sync-ui:end */
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  /* Lucide draws on a 24px grid with a 2px stroke; at the 12-16px most
+     icons render at that reads heavy, so Codeg lightens the default. */
+  svg.lucide[stroke-width="2"] {
+    stroke-width: 1.75;
+  }
+  /* The font size is the iframe's own: `applyTheme` sets it from Codeg's
+     zoom, so rem sizes follow Codeg's. The line height is in em so that it
+     follows the font size on the root too (WebKit resolves rem on the root
+     element against the initial 16px). */
+  html {
+    font-family: var(--font-sans);
+    line-height: 1.5em;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+/* Codeg's workspace background is on (`applyTheme` sets data-ws-surface
+   while the theme has --ws-surface-alpha): the page lets Codeg's panel, and
+   the picture behind it, show through, and cards turn as translucent as
+   Codeg's own panels. Popovers, menus and dialogs stay opaque, as in Codeg. */
+html[data-ws-surface],
+html[data-ws-surface] body {
+  background-color: transparent;
+}
+[data-ws-surface] [data-slot="card"] {
+  background-color: color-mix(
+    in oklch,
+    var(--card) calc(var(--ws-surface-alpha) * 100%),
+    transparent
+  );
+}
+
+/* Codeg's scrollbars, drawn with the native ones (no overlay scrollbar
+   library in the kit): a 6px rounded thumb on a clear track, 8px under the
+   pointer. WebKit and Chromium draw them through the scrollbar
+   pseudo-elements (Chromium only while the standard properties are unset);
+   other engines get the standard properties. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-color: var(--border);
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  border-width: 1px;
+  background-color: var(--muted-foreground);
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+}
