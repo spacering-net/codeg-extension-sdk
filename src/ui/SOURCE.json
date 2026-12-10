@@ -1,7 +1,7 @@
 {
   "repo": "https://github.com/spacering-net/codeg",
-  "ref": "e67b9d954e8080801a98e417b95a066fdef65a00",
-  "commit": "e67b9d954e8080801a98e417b95a066fdef65a00",
+  "ref": "de2819095488b2fe079498451b279e09fb5b202b",
+  "commit": "de2819095488b2fe079498451b279e09fb5b202b",
   "components": [
     "alert-dialog",
     "avatar",

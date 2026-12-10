@@ -335,6 +335,48 @@ describe("frame bridge", () => {
     expect(root.props.get("color-scheme")).toBe("light")
   })
 
+  it("calls onAction listeners with the id on frame/action", async () => {
+    const { client, host } = await connected()
+    const seen: string[] = []
+    const other: string[] = []
+    const first = client.onAction((id) => seen.push(id))
+    client.onAction((id) => other.push(id))
+    host.send(sample("frame-action.json"))
+    await vi.waitFor(() => {
+      expect(seen).toEqual(["refresh"])
+    })
+    expect(other).toEqual(["refresh"])
+    // A disposed listener hears no more; a malformed one reaches nobody.
+    first.dispose()
+    host.send({ jsonrpc: "2.0", method: "frame/action", params: {} })
+    host.send({
+      jsonrpc: "2.0",
+      method: "frame/action",
+      params: { id: "settings" },
+    })
+    await vi.waitFor(() => {
+      expect(other).toEqual(["refresh", "settings"])
+    })
+    expect(seen).toEqual(["refresh"])
+  })
+
+  it("sets a page action's state with ui/setPageAction", async () => {
+    const { client, host } = await connected()
+    expect(client.has("ui/setPageAction")).toBe(true)
+    const expected = sample("frame-window-call-set-page-action.json") as {
+      method: "ui/setPageAction"
+      params: { id: string; badge: number; busy: boolean }
+    }
+    const set = client.call(expected.method, expected.params)
+    const sent = await host.next("ui/setPageAction")
+    expect(sent).toMatchObject({
+      method: expected.method,
+      params: expected.params,
+    })
+    host.send({ jsonrpc: "2.0", id: sent.id, result: {} })
+    await expect(set).resolves.toEqual({})
+  })
+
   it("fails calls after frame/revoked", async () => {
     const { client, host } = await connected()
     const revoked = new Promise<FrameRevokedParams>((resolve) => {

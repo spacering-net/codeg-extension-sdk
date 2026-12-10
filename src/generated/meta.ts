@@ -35,6 +35,7 @@ import type {
   ExtensionEvent,
   Folder,
   FolderList,
+  FrameActionParams,
   FrameContext,
   FrameReadyParams,
   FrameRequestParams,
@@ -93,6 +94,7 @@ import type {
   SessionEvent,
   SessionOpenInput,
   SessionOpenOutput,
+  SetPageActionParams,
   SettingsGetParams,
   SettingsMigrateParams,
   SettingsMigrateResult,
@@ -125,7 +127,7 @@ import type {
 } from "./types.js"
 
 /** The host API version this SDK was generated for. */
-export const API_VERSION = { major: 1, minor: 2 } as const
+export const API_VERSION = { major: 1, minor: 3 } as const
 
 /** Where a host method may be called from: the extension's process, or one of its iframe panels. */
 export type CallSurface = "process" | "frame"
@@ -1127,6 +1129,12 @@ export interface FrameMethods {
     params: FrameRevokedParams
     result: null
   }
+  "frame/action": {
+    direction: "hostToFrame"
+    kind: "notification"
+    params: FrameActionParams
+    result: null
+  }
   "frame/request": {
     direction: "frameToHost"
     kind: "request"
@@ -1197,6 +1205,12 @@ export interface FrameWindowMethods {
     params: LaunchPanelParams
     result: EmptyResult
   }
+  /** Sets the badge, disabled and busy state of one of the page's header actions (contributes.panels[].actions); only the frame shown as that panel's page may call it. */
+  "ui/setPageAction": {
+    kind: "request"
+    params: SetPageActionParams
+    result: EmptyResult
+  }
 }
 
 /** The window methods an iframe panel may call, in Codeg's order. */
@@ -1204,6 +1218,7 @@ export const FRAME_WINDOW_METHODS = [
   "ui/openUrl",
   "ui/open",
   "ui/launchPanel",
+  "ui/setPageAction",
 ] as const
 
 /** The name of a window method. */

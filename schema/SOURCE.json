@@ -1,7 +1,7 @@
 {
   "repo": "https://github.com/spacering-net/codeg",
-  "ref": "e67b9d954e8080801a98e417b95a066fdef65a00",
-  "commit": "e67b9d954e8080801a98e417b95a066fdef65a00",
+  "ref": "de2819095488b2fe079498451b279e09fb5b202b",
+  "commit": "de2819095488b2fe079498451b279e09fb5b202b",
   "schemaDir": "src-tauri/crates/codeg-extension/schema",
   "files": [
     "README.md",
@@ -11,6 +11,7 @@
     "grants-vectors.json",
     "manifest.schema.json",
     "protocol.schema.json",
+    "samples/frame-action.json",
     "samples/frame-bootstrap.json",
     "samples/frame-context.json",
     "samples/frame-hello.json",
@@ -22,6 +23,7 @@
     "samples/frame-resize.json",
     "samples/frame-revoked.json",
     "samples/frame-window-call-result.json",
+    "samples/frame-window-call-set-page-action.json",
     "samples/frame-window-call.json",
     "samples/manifest-full.json",
     "samples/manifest-minimal.json",

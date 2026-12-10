@@ -10,8 +10,9 @@
  * port: `request(name, input)` goes to the extension's process
  * (`panel/request` for this panel), `call(method, params)` to the host API
  * methods a frame may call and to the window methods (`ui/openUrl`,
- * `ui/open`, `ui/launchPanel`), and Codeg pushes context changes (theme,
- * locale, workspace, conversation, launch) without rebuilding the iframe.
+ * `ui/open`, `ui/launchPanel`, `ui/setPageAction`), and Codeg pushes context
+ * changes (theme, locale, workspace, conversation, launch) without rebuilding
+ * the iframe, and the clicks on the page's header actions (`frame/action`).
  *
  * Runs in the browser: it does not import anything Node-only.
  */
@@ -27,6 +28,7 @@ import {
 } from "../generated/meta.js"
 import type {
   ApiVersion,
+  FrameActionParams,
   FrameBootstrap,
   FrameContext,
   FrameReadyParams,
@@ -51,6 +53,7 @@ export type {
 } from "../generated/meta.js"
 export type {
   EmptyResult,
+  FrameActionParams,
   FrameBootstrap,
   FrameContext,
   FrameConversation,
@@ -68,7 +71,9 @@ export type {
   OpenTargetParams,
   OpenUrlParams,
   OpenUrlResult,
+  PanelAction,
   PanelPlacement,
+  SetPageActionParams,
   ThemeMode,
 } from "../generated/types.js"
 export { CodegError, ErrorCode, isCodegError } from "../errors.js"
@@ -120,7 +125,7 @@ export interface FrameClient {
   ): Promise<T>
   /**
    * Calls a host API method a frame may call, or a window method
-   * (`ui/openUrl`, `ui/open`, `ui/launchPanel`). Fails with
+   * (`ui/openUrl`, `ui/open`, `ui/launchPanel`, `ui/setPageAction`). Fails with
    * `capability_denied` unless it is in {@link methods} (an older Codeg
    * does not answer the window methods: check with {@link has}).
    */
@@ -135,6 +140,14 @@ export interface FrameClient {
   onContext(listener: (context: FrameContext) => void): Disposable
   /** Called once when Codeg revokes the port (`frame/revoked`). */
   onRevoked(listener: (params: FrameRevokedParams) => void): Disposable
+  /**
+   * Called with the action's `id` when the user clicks one of the page's
+   * header actions (`contributes.panels[].actions` without a `command`,
+   * API 1.3) while this frame is shown as that panel's page
+   * (`frame/action`). Set an action's badge, disabled and busy state with
+   * `call("ui/setPageAction", {id, …})`.
+   */
+  onAction(listener: (id: string) => void): Disposable
   /**
    * Asks for a height in CSS pixels (`frame/resize`); Codeg clamps it to
    * what the panel allows (at most `FRAME.maxHeight`).
@@ -289,6 +302,7 @@ export function connect(options?: ConnectOptions): Promise<FrameClient> {
     const revokedListeners = new Set<{
       fn: (params: FrameRevokedParams) => void
     }>()
+    const actionListeners = new Set<{ fn: (id: string) => void }>()
 
     const timeoutMs = options?.timeoutMs ?? DEFAULT_READY_TIMEOUT_MS
     const timer = setTimeout(() => {
@@ -393,6 +407,9 @@ export function connect(options?: ConnectOptions): Promise<FrameClient> {
       onRevoked(listener: (params: FrameRevokedParams) => void): Disposable {
         return listen(revokedListeners, listener)
       },
+      onAction(listener: (id: string) => void): Disposable {
+        return listen(actionListeners, listener)
+      },
       requestResize,
       autoResize(element?: Element): Disposable {
         const body = doc?.body ?? undefined
@@ -475,6 +492,19 @@ export function connect(options?: ConnectOptions): Promise<FrameClient> {
       for (const { fn } of [...contextListeners]) {
         try {
           fn(next)
+        } catch (error) {
+          console.error(error)
+        }
+      }
+    })
+
+    connection.onNotification("frame/action", (raw) => {
+      if (ready === undefined || revoked || !isObject(raw)) return
+      const { id } = raw as unknown as FrameActionParams
+      if (typeof id !== "string" || id === "") return
+      for (const { fn } of [...actionListeners]) {
+        try {
+          fn(id)
         } catch (error) {
           console.error(error)
         }

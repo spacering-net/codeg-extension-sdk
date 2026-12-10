@@ -5,7 +5,7 @@ The SDK for writing [Codeg](https://codeg.ai) extensions.
 | Import                     | Runs in                           | What                                                                                                                                                                                                          |
 | -------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@spacering-net/codeg-extension`         | the extension process (Node ≥ 20) | `defineExtension`, the `codeg` object (host API by namespace, hooks, events, commands, panels, tools, mount points, status bar, nav badge, settings, storage, secrets, log), errors, the generated wire types |
-| `@spacering-net/codeg-extension/frame`   | an iframe panel (browser)         | the bridge to Codeg: handshake, `request(name, input)`, host API calls a frame may make, window methods (`ui/openUrl`, `ui/open`, `ui/launchPanel`), context updates (theme, locale, launch), resize          |
+| `@spacering-net/codeg-extension/frame`   | an iframe panel (browser)         | the bridge to Codeg: handshake, `request(name, input)`, host API calls a frame may make, window methods (`ui/openUrl`, `ui/open`, `ui/launchPanel`, `ui/setPageAction`), context updates (theme, locale, launch), page header actions, resize |
 | `@spacering-net/codeg-extension/spec`    | anywhere                          | json-render panel spec types and builders, Codeg's panel actions (`codeg.request`, `codeg.openConversation`, `codeg.launchPanel`, …)                                                                          |
 | `@spacering-net/codeg-extension/testing` | tests                             | `createTestHost()`: a fake Codeg that runs hooks, events, commands, panel requests and tools, fakes host methods and records calls                                                                            |
 | `@spacering-net/codeg-extension/ui`      | an iframe panel (React 19)        | Codeg's own UI components (Button, Select, Dialog, Drawer, Command, Table, …) and `cn`; `ui/markdown`: Markdown as Codeg shows it; `ui/styles.css`, `ui/theme.css`                                        |
@@ -117,6 +117,27 @@ const board = spec("list", {
 codeg.panels.post("board", { spec: board, state: { "/issues": [] } })
 ```
 
+A declarative panel can follow the window: Codeg keeps a read-only
+`/codeg/context` (`{ folderId, conversationId }`, both strings or `null`;
+in chat mode `folderId` is `null`) in its state. It is set when the panel is
+first shown and replaced once per switch of folder or conversation (not
+while the panel is hidden), so a `watch` on it loads on appearance and on
+every switch:
+
+```ts
+const current = spec("view", {
+  view: {
+    ...element("Text", { text: { $state: "/view/title" } }),
+    watch: {
+      "/codeg/context": {
+        action: "codeg.request",
+        params: { name: "load", resultPath: "/view" },
+      },
+    },
+  },
+})
+```
+
 ```ts
 // An iframe panel (ui: "frame"), bundled into the panel's HTML.
 import { connect, type FrameContext } from "@spacering-net/codeg-extension/frame"
@@ -128,11 +149,11 @@ codeg.autoResize()
 ```
 
 Besides the host methods its extension holds the capabilities for, a frame
-can `call` three window methods that the Codeg window answers itself (API
-1.2, `FRAME_WINDOW_METHODS`): `ui/openUrl {url}` (asks the user, resolves
+can `call` the window methods that the Codeg window answers itself
+(`FRAME_WINDOW_METHODS`): `ui/openUrl {url}` (asks the user, resolves
 `{opened}`), `ui/open {kind: "conversation" | "task" | "folder", id}` and
 `ui/launchPanel {panel, placement?, launch?}` (one of the extension's own
-panels). `call` and `has` go by the `methods` list of `frame/ready`, so on an
+panels), all API 1.2, and `ui/setPageAction` (API 1.3, below). `call` and `has` go by the `methods` list of `frame/ready`, so on an
 older Codeg `has("ui/openUrl")` is `false` and the call fails with
 `capability_denied`.
 
@@ -140,6 +161,22 @@ A panel opened with `ui/launchPanel` or the declarative `codeg.launchPanel`
 action finds its `launch` value in `context.launch` (`{id, data}`): in the
 first context when it opens, in a `frame/context` when it was open already.
 Each launch has a new `id`; act on an `id` once.
+
+A panel with the `page` placement can declare up to three icon buttons that
+Codeg draws in the window's top-right corner while it is shown as a page
+(API 1.3, `contributes.panels[].actions`: `{id, title, icon, command?}`).
+One with a `command` runs it; one without needs `ui: "frame"` and is sent to
+the page's frame, which hears it with `onAction` and sets its badge,
+disabled and busy state with `ui/setPageAction` (omitted fields keep
+theirs; a badge of `0` or `null` removes it).
+
+```ts
+codeg.onAction((id) => {
+  if (id === "refresh") void reload()
+})
+await codeg.call("ui/setPageAction", { id: "queue", badge: pending.length })
+await codeg.call("ui/setPageAction", { id: "refresh", busy: true })
+```
 
 ```ts
 let handled: string | undefined

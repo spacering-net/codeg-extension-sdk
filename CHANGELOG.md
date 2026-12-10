@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.3.0
+
+For Codeg's host API 1.3.
+
+- Page header actions: `PanelContribution.actions` (`PanelAction`: `id`,
+  `title`, `icon`, `command?`; at most 3, on a panel with the `page`
+  placement), drawn by Codeg in the window's top-right corner while the panel
+  is shown as a page.
+- `FrameClient.onAction(listener)`: called with the action's `id` when the
+  user clicks an action without a `command` (`frame/action`,
+  `FrameActionParams`).
+- Frame window method `ui/setPageAction {id, badge?, disabled?, busy?}`
+  (`SetPageActionParams`): the page's frame sets an action's badge (`0` or
+  `null` removes it), disabled and busy state; omitted fields keep theirs.
+- Declarative panels: Codeg keeps a read-only `/codeg/context`
+  (`{ folderId, conversationId }`) in the panel's state, replaced once per
+  switch of the window's folder or conversation, for a `watch` to load on.
+  In chat mode the folder is `null` there, in requests' `PanelContext` and
+  in iframes' `FrameContext.workspace` (absent).
+- Schema synced from codeg de2819095.
+
 ## 1.2.0
 
 For Codeg's host API 1.2.

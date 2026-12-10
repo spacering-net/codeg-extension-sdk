@@ -26,6 +26,7 @@ describe("generated method table", () => {
       "ui/openUrl",
       "ui/open",
       "ui/launchPanel",
+      "ui/setPageAction",
     ])
     const hostNames = new Set<string>(HOST_METHODS.map((m) => m.name))
     for (const name of FRAME_WINDOW_METHODS) {
