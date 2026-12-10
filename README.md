@@ -1,6 +1,12 @@
 # @spacering-net/codeg-extension
 
-The SDK for writing [Codeg](https://codeg.ai) extensions.
+[![npm version](https://img.shields.io/npm/v/@spacering-net/codeg-extension)](https://www.npmjs.com/package/@spacering-net/codeg-extension)
+[![npm monthly downloads](https://img.shields.io/npm/dm/@spacering-net/codeg-extension)](https://www.npmjs.com/package/@spacering-net/codeg-extension)
+[![CI status](https://github.com/spacering-net/codeg-extension-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/spacering-net/codeg-extension-sdk/actions/workflows/ci.yml)
+
+The SDK for writing [Codeg](https://github.com/spacering-net/codeg) extensions.
+Published on npm as
+[`@spacering-net/codeg-extension`](https://www.npmjs.com/package/@spacering-net/codeg-extension).
 
 | Import                     | Runs in                           | What                                                                                                                                                                                                          |
 | -------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -12,7 +18,23 @@ The SDK for writing [Codeg](https://codeg.ai) extensions.
 
 Documentation lives in the Codeg docs, under "Extensions".
 
-> Not published yet.
+## Install
+
+```bash
+npm install @spacering-net/codeg-extension
+```
+
+React 19 (`react`, `react-dom`) is an optional peer dependency, needed only
+for the UI kit (`/ui`).
+
+| SDK   | Host API | Codeg           |
+| ----- | -------- | --------------- |
+| 1.3.x | 1.3      | 0.54.0 or later |
+| 1.2.x | 1.2      | 0.54.0 or later |
+| 1.1.x | 1.1      | 0.54.0 or later |
+| 1.0.x | 1.0      | 0.54.0 or later |
+
+Extensions are new in Codeg 0.54.0, which serves host API 1.3.
 
 ## Example
 
