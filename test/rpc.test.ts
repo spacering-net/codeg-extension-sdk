@@ -198,6 +198,31 @@ describe("rpc: NDJSON framing", () => {
 })
 
 describe("rpc: dispatch", () => {
+  it("carries a request's hookRun tag in the envelope, not in params", async () => {
+    const { host, ext, fromExt } = connectedPair()
+    const seen: unknown[] = []
+    host.onRequest("storage/get", (params, _signal, request) => {
+      seen.push([params, request])
+      return { found: false }
+    })
+    await ext.request("storage/get", { key: "a" }, undefined, 3)
+    await ext.request("storage/get", { key: "b" })
+    expect(fromExt).toEqual([
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "storage/get",
+        params: { key: "a" },
+        hookRun: 3,
+      },
+      { jsonrpc: "2.0", id: 2, method: "storage/get", params: { key: "b" } },
+    ])
+    expect(seen).toEqual([
+      [{ key: "a" }, { id: 1, hookRun: 3 }],
+      [{ key: "b" }, { id: 2 }],
+    ])
+  })
+
   it("keeps reading while a handler is still running", async () => {
     const { host, ext } = connectedPair()
     let release: () => void = () => undefined

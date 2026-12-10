@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.4.0
+
+For Codeg's host API 1.4.
+
+- The hook rule applies per call: host requests a hook handler makes, and
+  whatever it starts until it returns (across awaits and timers), carry the
+  `hook/run`'s id in the request's `hookRun` member; the `initialize` result
+  says so with `hookScopedCalls: true`. Codeg then refuses a mutating call
+  with `invalid_state` only when it comes from a hook handler still running;
+  an event handler, a command or a panel request running at the same time
+  calls as usual. With SDK 1.3 and older, Codeg refused those methods to the
+  whole process while any hook ran.
+- The test host follows the same rule: `RecordedCall.inHook` is set for the
+  hook handler's own calls only.
+- `git/status`: `GitStatusResult.truncated`. The result lists at most 10,000
+  entries; `truncated` is `true` when the work tree has more.
+- README: the storage limits (5 MB of keys and values, 10,000 keys,
+  `rate_limited`) and the notification rate limit (a burst of 5, then 1 per
+  second).
+- Schema synced from codeg ac31aba97.
+
 ## 1.3.1
 
 - README only: npm and CI badges, an install section with the SDK, host API

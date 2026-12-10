@@ -17,7 +17,9 @@
  * handshake, cancellation and hook-result checks behave as in Codeg. Host
  * calls are checked like Codeg's gateway does: the method must exist, be
  * callable from the process, its capability must be granted, and mutating
- * methods fail with `invalid_state` while a hook runs. `storage/*`,
+ * methods fail with `invalid_state` when made by a hook handler that has not
+ * answered yet (calls made meanwhile elsewhere in the extension, such as by
+ * an event handler, are not held to that). `storage/*`,
  * `settings/get` and `secrets/*` have in-memory defaults; any other method
  * answers what {@link TestHost.mock} set, or fails with `unavailable`.
  */
@@ -52,6 +54,7 @@ import type {
   PanelContext,
   PanelPost,
   PlatformKey,
+  RequestId,
   RunMode,
   SettingsMigrateParams,
   SettingsMigrateResult,
@@ -109,7 +112,11 @@ export type HostMethodMock<M extends HostRequestName> =
 export interface RecordedCall<M extends HostMethodName = HostMethodName> {
   readonly method: M
   readonly params: HostMethods[M]["params"]
-  /** Whether it was made while a hook ran. */
+  /**
+   * Whether it was made while handling a hook, as Codeg decides it: tagged
+   * with a `hook/run` not answered yet (or, from an extension that does not
+   * announce `hookScopedCalls`, made while any hook ran).
+   */
   readonly inHook: boolean
   /** How it ended: the result, or the error the host answered. */
   readonly outcome:
@@ -233,8 +240,8 @@ export function createTestHost(options?: TestHostOptions): TestHost {
   const statusBar = new Map<string, StatusBarItemUpdate>()
   const navBadges = new Map<string, NavBadgeUpdate>()
   const logs: LogParams[] = []
-  /** `hook/run` requests sent and not answered yet. */
-  let hooksInFlight = 0
+  /** `hook/run` requests sent and not answered yet, by {@link idKey}. */
+  const hookRuns = new Set<string>()
   let runtime: ExtensionRuntime | undefined
   let initializeResult: InitializeResult | undefined
 
@@ -242,12 +249,41 @@ export function createTestHost(options?: TestHostOptions): TestHost {
   const report = (error: unknown): void => {
     console.error(error)
   }
+  // The ids of the `hook/run` requests the host wrote: `runHook` takes the
+  // one it sent, to tell the calls its handler makes (tagged with it) from
+  // any other.
+  const sentHookRuns: RequestId[] = []
+  const send = hostEnd.send.bind(hostEnd)
+  hostEnd.send = (message) => {
+    if (
+      "method" in message &&
+      "id" in message &&
+      message.method === "hook/run"
+    ) {
+      sentHookRuns.push(message.id)
+    }
+    return send(message)
+  }
   const host = new JsonRpcConnection(hostEnd, { onProtocolError: report })
+
+  /**
+   * Whether a call tagged `hookRun` is made while handling a hook, by
+   * Codeg's rule: from an extension that announced `hookScopedCalls`, when
+   * the tag names a `hook/run` not answered yet; from any other, when any
+   * `hook/run` is not answered yet.
+   */
+  const inHook = (hookRun: RequestId | undefined): boolean => {
+    if (initializeResult?.hookScopedCalls !== true) return hookRuns.size > 0
+    return hookRun !== undefined && hookRuns.has(idKey(hookRun))
+  }
 
   // ---- the gateway ----------------------------------------------------------
 
   /** The gateway's checks, in Codeg's order. */
-  const authorize = (spec: HostMethodSpec): CodegError | undefined => {
+  const authorize = (
+    spec: HostMethodSpec,
+    inHookNow: boolean
+  ): CodegError | undefined => {
     if (mode === "migrate" && !spec.allowedInMigration) {
       return new CodegError(
         ErrorCode.InvalidState,
@@ -266,7 +302,7 @@ export function createTestHost(options?: TestHostOptions): TestHost {
         `\`${spec.name}\` needs the \`${spec.capability}\` capability`
       )
     }
-    if (hooksInFlight > 0 && !spec.allowedInHook) {
+    if (inHookNow && !spec.allowedInHook) {
       return new CodegError(
         ErrorCode.InvalidState,
         `\`${spec.name}\` cannot be called while handling a hook; return the hook result first, then call it`
@@ -388,17 +424,18 @@ export function createTestHost(options?: TestHostOptions): TestHost {
 
   const serve = async (
     spec: HostMethodSpec,
-    params: unknown
+    params: unknown,
+    hookRun: RequestId | undefined
   ): Promise<unknown> => {
     const record: CallRecord = {
       method: spec.name as HostMethodName,
       params: params as CallRecord["params"],
-      inHook: hooksInFlight > 0,
+      inHook: inHook(hookRun),
       outcome: { ok: "pending" },
     }
     records.push(record)
     try {
-      const refused = authorize(spec)
+      const refused = authorize(spec, record.inHook)
       if (refused !== undefined) throw refused
       const result = (await answer(spec.name, params, record)) ?? null
       record.outcome = { ok: true, result }
@@ -420,11 +457,13 @@ export function createTestHost(options?: TestHostOptions): TestHost {
   }
 
   const receive = (spec: HostMethodSpec, params: unknown): void => {
-    const refused = authorize(spec)
+    // Notifications carry no tag (and every one is allowed in a hook).
+    const inHookNow = inHook(undefined)
+    const refused = authorize(spec, inHookNow)
     records.push({
       method: spec.name as HostMethodName,
       params: params as CallRecord["params"],
-      inHook: hooksInFlight > 0,
+      inHook: inHookNow,
       outcome:
         refused === undefined
           ? { ok: true, result: null }
@@ -457,7 +496,9 @@ export function createTestHost(options?: TestHostOptions): TestHost {
   for (const spec of HOST_METHODS) {
     const entry: HostMethodSpec = spec
     if (entry.kind === "request") {
-      host.onRequest(entry.name, (params) => serve(entry, params))
+      host.onRequest(entry.name, (params, _signal, request) =>
+        serve(entry, params, request.hookRun)
+      )
     } else {
       host.onNotification(entry.name, (params) => receive(entry, params))
     }
@@ -571,15 +612,20 @@ export function createTestHost(options?: TestHostOptions): TestHost {
       given?: TestRequestOptions
     ): Promise<HookMap[E]["output"] | null> {
       loaded()
-      hooksInFlight++
+      sentHookRuns.length = 0
+      const answer = host.request(
+        "hook/run",
+        { event, payload: input },
+        requestOptions("hook/run", given)
+      )
+      // Written synchronously by `request`, unless it failed at once.
+      const sent = sentHookRuns.pop()
+      const key = sent === undefined ? undefined : idKey(sent)
+      if (key !== undefined) hookRuns.add(key)
       try {
-        return (await host.request(
-          "hook/run",
-          { event, payload: input },
-          requestOptions("hook/run", given)
-        )) as HookMap[E]["output"] | null
+        return (await answer) as HookMap[E]["output"] | null
       } finally {
-        hooksInFlight--
+        if (key !== undefined) hookRuns.delete(key)
       }
     },
 
@@ -796,6 +842,11 @@ function protocolTimeout(method: string): number | undefined {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
+}
+
+/** Set key of a request id: `1` and `"1"` are different ids. */
+function idKey(id: RequestId): string {
+  return typeof id === "number" ? `n:${id}` : `s:${id}`
 }
 
 /** Whether `actual` deeply contains `expected` (objects: at least its keys). */

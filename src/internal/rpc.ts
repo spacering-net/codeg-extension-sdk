@@ -1,7 +1,12 @@
 import type { CallOptions } from "../call-options.js"
 import { CodegError, ErrorCode } from "../errors.js"
 import { PROTOCOL } from "../generated/meta.js"
-import type { ExtError, Message, RequestId } from "../generated/types.js"
+import type {
+  ExtError,
+  Message,
+  Request,
+  RequestId,
+} from "../generated/types.js"
 
 /**
  * The JSON-RPC 2.0 connection under both the process client (NDJSON over
@@ -16,8 +21,19 @@ import type { ExtError, Message, RequestId } from "../generated/types.js"
 /** Handles an incoming request; the signal is aborted by `$/cancelRequest`. */
 export type RequestHandler = (
   params: unknown,
-  signal: AbortSignal
+  signal: AbortSignal,
+  request: IncomingRequest
 ) => unknown | Promise<unknown>
+
+/** The envelope of an incoming request, besides its method and params. */
+export interface IncomingRequest {
+  readonly id: RequestId
+  /**
+   * The `hook/run` the sender made this request on behalf of (the
+   * envelope's `hookRun`, API 1.4); only a process sets it.
+   */
+  readonly hookRun?: RequestId
+}
 
 /** Handles an incoming notification. */
 export type NotificationHandler = (params: unknown) => void | Promise<void>
@@ -133,11 +149,15 @@ export class JsonRpcConnection {
     return this.closedWith !== undefined
   }
 
-  /** Sends a request and waits for its answer; `options.signal` cancels it. */
+  /**
+   * Sends a request and waits for its answer; `options.signal` cancels it.
+   * `hookRun` tags it with the `hook/run` it is made on behalf of.
+   */
   request(
     method: string,
     params: unknown,
-    options?: CallOptions
+    options?: CallOptions,
+    hookRun?: RequestId
   ): Promise<unknown> {
     const signal = options?.signal
     if (signal?.aborted) return Promise.reject(abortReason(signal))
@@ -178,10 +198,9 @@ export class JsonRpcConnection {
         },
       }
       this.pending.set(key, entry)
-      const message: Message =
-        params === undefined
-          ? { jsonrpc: "2.0", id, method }
-          : { jsonrpc: "2.0", id, method, params }
+      const message: Request = { jsonrpc: "2.0", id, method }
+      if (params !== undefined) message.params = params
+      if (hookRun !== undefined) message.hookRun = hookRun
       // Listen before writing: an answer or an abort can come at any time.
       signal?.addEventListener("abort", onAbort, { once: true })
       const timeoutMs = options?.timeoutMs
@@ -344,7 +363,8 @@ export class JsonRpcConnection {
       })
       return
     }
-    void this.receiveRequest(readableId, raw.method, raw.params)
+    const hookRun = isRequestId(raw.hookRun) ? raw.hookRun : undefined
+    void this.receiveRequest(readableId, raw.method, raw.params, hookRun)
   }
 
   /** A malformed call: answered when it has a request id, reported otherwise. */
@@ -384,7 +404,8 @@ export class JsonRpcConnection {
   private async receiveRequest(
     id: RequestId,
     method: string,
-    params: unknown
+    params: unknown,
+    hookRun: RequestId | undefined
   ): Promise<void> {
     const key = idKey(id)
     if (this.incoming.has(key)) {
@@ -406,7 +427,11 @@ export class JsonRpcConnection {
     this.incoming.set(key, controller)
     let outcome: { ok: true; result: unknown } | { ok: false; error: ExtError }
     try {
-      const result = await handler(params, controller.signal)
+      const result = await handler(
+        params,
+        controller.signal,
+        hookRun === undefined ? { id } : { id, hookRun }
+      )
       outcome = { ok: true, result: result === undefined ? null : result }
     } catch (error) {
       outcome = { ok: false, error: toExtError(error) }

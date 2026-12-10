@@ -8,9 +8,10 @@ import {
   type Extension,
   type HookEvent,
   type PromptBeforeInput,
+  type TurnCompletedEvent,
 } from "../src/index.js"
 import { normalizeHookOutput } from "../src/internal/runtime.js"
-import { start } from "./helpers/pipe.js"
+import { start, type Started } from "./helpers/pipe.js"
 
 const PROMPT: PromptBeforeInput = {
   conversationId: "12",
@@ -408,5 +409,179 @@ describe("hooks: re-entrancy", () => {
       "ui/openPanel",
     ])
     expect(started.sent.map((s) => s.method)).toEqual(["log", "ui/statusBar"])
+  })
+})
+
+describe("hooks: calls tagged with their hook/run", () => {
+  const TURN: TurnCompletedEvent = {
+    conversationId: "12",
+    agent: "claude_code",
+    folderId: "3",
+    origin: "prompt",
+    stopReason: "end_turn",
+  }
+
+  /** The id of the (only) `hook/run` the host sent. */
+  function hookRunId(started: Started): unknown {
+    const sent = started.fromHost.find(
+      (message) => "method" in message && message.method === "hook/run"
+    )
+    return sent !== undefined && "id" in sent ? sent.id : undefined
+  }
+
+  /** The host requests the extension sent, each with its `hookRun` tag. */
+  function tags(started: Started): [string, unknown][] {
+    return started.fromExt.flatMap((message): [string, unknown][] =>
+      "method" in message && "id" in message
+        ? [[message.method, message.hookRun]]
+        : []
+    )
+  }
+
+  it("announces hookScopedCalls in the initialize result", async () => {
+    const started = start(defineExtension({ activate() {} }))
+    const result = await started.handshake()
+    expect(result.hookScopedCalls).toBe(true)
+  })
+
+  it("tags the requests a hook handler makes, across awaits and timers, until it answers", async () => {
+    let later: Promise<unknown> | undefined
+    const { started, result } = await runHook(
+      defineExtension({
+        activate(codeg) {
+          codeg.hooks.on("prompt.before", async () => {
+            await codeg.conversations.get({ id: "12" })
+            await Promise.resolve()
+            await codeg.storage.get({ key: "a" })
+            await new Promise<void>((resolve) => {
+              setTimeout(() => {
+                void codeg.storage
+                  .set({ key: "b", value: 1 })
+                  .then(() => resolve())
+              }, 0)
+            })
+            codeg.log.info("notifications are not tagged")
+            // Left running past the answer: no longer in the hook.
+            later = new Promise((resolve) => setTimeout(resolve, 0)).then(() =>
+              codeg.conversations.list()
+            )
+            return {}
+          })
+        },
+      }),
+      "prompt.before",
+      (method) => (method === "storage/get" ? { found: false } : {})
+    )
+    await expect(result).resolves.toEqual({})
+    await later
+    await started.flush()
+    const hookRun = hookRunId(started)
+    expect(hookRun).toBeDefined()
+    expect(tags(started)).toEqual([
+      ["conversations/get", hookRun],
+      ["storage/get", hookRun],
+      ["storage/set", hookRun],
+      ["conversations/list", undefined],
+    ])
+    const log = started.fromExt.find(
+      (message) => "method" in message && message.method === "log"
+    )
+    expect(log).toBeDefined()
+    expect(log !== undefined && "hookRun" in log).toBe(false)
+  })
+
+  it("does not tag requests an event handler makes while a hook runs", async () => {
+    let release: () => void = () => undefined
+    const started = start(
+      defineExtension({
+        activate(codeg) {
+          codeg.hooks.on("prompt.before", async () => {
+            await codeg.storage.get({ key: "before" })
+            await new Promise<void>((resolve) => {
+              release = resolve
+            })
+            await codeg.storage.get({ key: "after" })
+            return {}
+          })
+          codeg.events.on("turn.completed", async (event) => {
+            await codeg.conversations.sendPrompt({
+              id: event.conversationId ?? "",
+              text: "next",
+            })
+          })
+        },
+      }),
+      (method) => (method === "storage/get" ? { found: false } : {})
+    )
+    await started.handshake()
+    const result = started.host.request("hook/run", {
+      event: "prompt.before",
+      payload: PROMPT,
+    })
+    await started.flush()
+    // The hook's handler is still waiting; an event arrives meanwhile.
+    started.host.notify("event/deliver", {
+      event: "turn.completed",
+      payload: TURN,
+    })
+    await started.flush()
+    await started.runtime.settled()
+    release()
+    await expect(result).resolves.toEqual({})
+    await started.flush()
+    const hookRun = hookRunId(started)
+    expect(tags(started)).toEqual([
+      ["storage/get", hookRun],
+      ["conversations/sendPrompt", undefined],
+      ["storage/get", hookRun],
+    ])
+  })
+
+  it("tags each of two hooks running at once with its own hook/run", async () => {
+    const releases: (() => void)[] = []
+    const started = start(
+      defineExtension({
+        activate(codeg) {
+          codeg.hooks.on("prompt.before", async (input) => {
+            await new Promise<void>((resolve) => releases.push(resolve))
+            await codeg.storage.get({ key: input.text })
+            return {}
+          })
+        },
+      }),
+      () => ({ found: false })
+    )
+    await started.handshake()
+    const first = started.host.request("hook/run", {
+      event: "prompt.before",
+      payload: { ...PROMPT, text: "first" },
+    })
+    const second = started.host.request("hook/run", {
+      event: "prompt.before",
+      payload: { ...PROMPT, text: "second" },
+    })
+    await started.flush()
+    expect(releases).toHaveLength(2)
+    // The second one first.
+    releases[1]?.()
+    await expect(second).resolves.toEqual({})
+    releases[0]?.()
+    await expect(first).resolves.toEqual({})
+    await started.flush()
+    const ids = started.fromHost.flatMap((message) =>
+      "method" in message && "id" in message && message.method === "hook/run"
+        ? [message.id]
+        : []
+    )
+    expect(ids).toHaveLength(2)
+    const sent = started.fromExt.flatMap((message): [unknown, unknown][] =>
+      "method" in message && "id" in message
+        ? [[(message.params as { key: string }).key, message.hookRun]]
+        : []
+    )
+    expect(sent).toEqual([
+      ["second", ids[1]],
+      ["first", ids[0]],
+    ])
   })
 })

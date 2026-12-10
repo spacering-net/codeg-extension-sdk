@@ -686,6 +686,13 @@ export type McpCommand = string
  */
 export type Message = Request | Notification | Response
 /**
+ * The id of a request: an integer or a string.
+ *
+ * This interface was referenced by `CodegWireTypes`'s JSON-Schema
+ * via the `definition` "RequestId".
+ */
+export type RequestId = number | string
+/**
  * The answer to a request: exactly one of `result` (any JSON value, `null` included) and `error`. `id` is `null` only when the request's id could not be read.
  *
  * This interface was referenced by `CodegWireTypes`'s JSON-Schema
@@ -702,13 +709,6 @@ export type Response =
       id: RequestId | null
       error: ExtError
     }
-/**
- * The id of a request: an integer or a string.
- *
- * This interface was referenced by `CodegWireTypes`'s JSON-Schema
- * via the `definition` "RequestId".
- */
-export type RequestId = number | string
 /**
  * Who a message is from.
  *
@@ -4695,9 +4695,14 @@ export interface GitStatusResult {
    */
   isRepo: boolean
   /**
-   * The changed and untracked files.
+   * The changed and untracked files; at most 10,000 (see `truncated`).
    */
   entries: GitStatusEntry[]
+  /**
+   * API 1.4: whether the work tree has more changed and untracked files
+   * than the 10,000 in `entries` (the rest are left out).
+   */
+  truncated: boolean
 }
 /**
  * What a process has handlers for. Each list holds ids its manifest
@@ -5379,6 +5384,15 @@ export interface InitializeResult {
    * Initial value of the navigation badge.
    */
   navBadges?: NavBadgeUpdate[]
+  /**
+   * API 1.4: the process tags every host API call made while one of its
+   * hook handlers runs with that `hook/run`'s id (the request's `hookRun`
+   * member). Codeg then applies the hook rule to a call only while the
+   * `hook/run` it names is unanswered. Absent or `false` (an older SDK):
+   * every call is held to the rule while any `hook/run` sent to the
+   * process is unanswered.
+   */
+  hookScopedCalls?: boolean
 }
 /**
  * What a process has handlers for. Each list holds ids its manifest
@@ -5851,6 +5865,17 @@ export interface Request {
    * The params: an object; may be left out when the method takes none.
    */
   params?: unknown
+  /**
+   * API 1.4, extension → host calls only: the `id` of the `hook/run`
+   * request this call is made on behalf of, when it is made while that
+   * hook's handler runs. Meaningful only from a process whose `initialize`
+   * answer set `hookScopedCalls`: Codeg then holds a call to the hook rule
+   * (`crate::api`, "When a method may be called") only while the
+   * `hook/run` it names is unanswered, so a call made elsewhere in the
+   * process meanwhile (an event handler, a command) is not. A member of
+   * the envelope rather than of `params`, so no method's params change.
+   */
+  hookRun?: RequestId | null
 }
 /**
  * A notification: a call without an `id`, which gets no response.

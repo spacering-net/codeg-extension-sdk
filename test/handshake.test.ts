@@ -46,7 +46,10 @@ describe("handshake", () => {
     await settle()
     expect(answered).toBe(false)
     release()
-    await expect(answer).resolves.toEqual({ handlers: {} })
+    await expect(answer).resolves.toEqual({
+      handlers: {},
+      hookScopedCalls: true,
+    })
   })
 
   it("reports the registered commands, panels, hooks, events and tools in handlers", async () => {
@@ -74,6 +77,7 @@ describe("handshake", () => {
         events: ["turn.completed"],
         tools: ["search-issues"],
       },
+      hookScopedCalls: true,
     })
   })
 
@@ -217,7 +221,7 @@ describe("handshake", () => {
       })
     )
     expect(activate).not.toHaveBeenCalled()
-    expect(result).toEqual({ handlers: {} })
+    expect(result).toEqual({ handlers: {}, hookScopedCalls: true })
     await expect(
       started.host.request("settings/migrate", {
         fromVersion: 1,

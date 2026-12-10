@@ -49,6 +49,7 @@ describe("testing host", () => {
     const result = await host.load(defineExtension({ activate }))
     expect(result).toEqual({
       handlers: { commands: ["sync"], hooks: ["prompt.before"] },
+      hookScopedCalls: true,
     })
     expect(host.initializeResult).toEqual(result)
     const codeg = activate.mock.calls[0]?.[0]
@@ -223,7 +224,10 @@ describe("testing host", () => {
       host.requestContrib("usageReport", "quota", undefined as never)
     ).resolves.toMatchObject({ echo: {} })
     // The handshake lists no contrib handlers.
-    expect(host.initializeResult).toEqual({ handlers: {} })
+    expect(host.initializeResult).toEqual({
+      handlers: {},
+      hookScopedCalls: true,
+    })
     expect(() =>
       codeg().contrib.handle("nope" as never, "x", () => null as never)
     ).toThrow(CodegError)
@@ -350,6 +354,54 @@ describe("testing host", () => {
     host.assertNotCalled("tasks/create")
   })
 
+  it("holds only the hook handler's own calls to the hook rule", async () => {
+    let release: () => void = () => undefined
+    const host = createTestHost({
+      grantedCapabilities: [
+        "hooks:prompt",
+        "conversations:write",
+        "tasks:read",
+      ],
+    })
+    host.mock("tasks/list", { tasks: [] } as never)
+    host.mock("conversations/sendPrompt", { kind: "sent" } as never)
+    await host.load(
+      defineExtension({
+        activate(codeg) {
+          codeg.hooks.on("prompt.before", async () => {
+            await new Promise<void>((resolve) => {
+              release = resolve
+            })
+            await codeg.tasks.list()
+            return {}
+          })
+          codeg.events.on("turn.completed", async (event) => {
+            await codeg.conversations.sendPrompt({
+              id: event.conversationId ?? "",
+              text: "next",
+            })
+          })
+        },
+      })
+    )
+    const hook = host.runHook("prompt.before", PROMPT)
+    // An event handler sends a prompt while the hook's handler waits.
+    await host.emit("turn.completed", {
+      conversationId: "12",
+      agent: "claude_code",
+      origin: "prompt",
+      stopReason: "end_turn",
+    })
+    release()
+    await expect(hook).resolves.toEqual({})
+    expect(
+      host.calls().map((call) => [call.method, call.inHook, call.outcome.ok])
+    ).toEqual([
+      ["conversations/sendPrompt", false, true],
+      ["tasks/list", true, true],
+    ])
+  })
+
   it("keeps storage and secrets in memory", async () => {
     const { extension, codeg } = keeper()
     const host = createTestHost({ secrets: { token: "s3cret" } })
@@ -472,7 +524,7 @@ describe("testing host", () => {
         },
       })
     )
-    expect(result).toEqual({ handlers: {} })
+    expect(result).toEqual({ handlers: {}, hookScopedCalls: true })
     expect(activate).not.toHaveBeenCalled()
     await expect(
       host.migrateSettings({

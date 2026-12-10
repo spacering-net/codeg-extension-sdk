@@ -127,7 +127,7 @@ import type {
 } from "./types.js"
 
 /** The host API version this SDK was generated for. */
-export const API_VERSION = { major: 1, minor: 3 } as const
+export const API_VERSION = { major: 1, minor: 4 } as const
 
 /** Where a host method may be called from: the extension's process, or one of its iframe panels. */
 export type CallSurface = "process" | "frame"

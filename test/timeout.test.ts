@@ -94,7 +94,10 @@ describe("timeouts", () => {
     expect(failure).toBeUndefined()
     await vi.advanceTimersByTimeAsync(1000)
     expect(failure).toMatchObject({ code: ErrorCode.InvalidState })
-    await expect(answered).resolves.toEqual({ handlers: {} })
+    await expect(answered).resolves.toEqual({
+      handlers: {},
+      hookScopedCalls: true,
+    })
     expect(started.requests).toEqual([])
   })
 

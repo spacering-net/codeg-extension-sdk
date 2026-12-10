@@ -70,9 +70,12 @@ export interface HookContext extends RequestContext {
  * or `{}`) changes nothing. Throwing counts as an error and is handled by the
  * manifest's `onError` for this hook.
  *
- * While a hook runs, only read-only host methods, `log`, `notify/*`, `ui/*`,
- * `storage/*`, `settings/get` and `secrets/*` may be called; anything else
- * fails with `invalid_state` (return first, then call).
+ * The handler, and whatever it starts until it returns, may only call
+ * read-only host methods, `log`, `notify/*`, `ui/*`, `storage/*`,
+ * `settings/get` and `secrets/*`; anything else fails with `invalid_state`
+ * (return first, then call). The rest of the extension is not held to that
+ * meanwhile: an event handler or a command running at the same time calls
+ * as usual.
  */
 export type HookHandler<E extends HookEvent> = (
   input: HookMap[E]["input"],

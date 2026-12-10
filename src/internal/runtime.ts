@@ -42,7 +42,7 @@ import type {
   SettingsValues,
   StatusBarItemUpdate,
 } from "../generated/types.js"
-import { inHookScope, runInHookScope } from "./hook-scope.js"
+import { currentHookRun, inHookScope, runInHookScope } from "./hook-scope.js"
 import { abortReason, JsonRpcConnection } from "./rpc.js"
 import { lineChannel, stdioTransport } from "./stdio.js"
 
@@ -287,6 +287,10 @@ export function createRuntime(
     }
     const refused = refusal(spec)
     if (refused !== undefined) return Promise.reject(refused)
+    // Read now, in the caller's async context: a call made by a hook
+    // handler names its `hook/run`, so Codeg holds only that call to the
+    // hook rule, not what the rest of the process does meanwhile.
+    const hookRun = currentHookRun()
     switch (phase) {
       case "new":
       case "activating":
@@ -295,7 +299,12 @@ export function createRuntime(
         // then); awaiting it inside activate would stall the handshake.
         return waitForHandshake(method, callOptions).then((deadline) => {
           if (deadline === undefined) {
-            return connection.request(method, callParams ?? {}, callOptions)
+            return connection.request(
+              method,
+              callParams ?? {},
+              callOptions,
+              hookRun
+            )
           }
           // Checked right before sending: a deadline that passed while the
           // call waited (its timer not run yet) must not still send it.
@@ -303,13 +312,20 @@ export function createRuntime(
           if (left <= 0) {
             throw queuedTimeoutError(method, callOptions?.timeoutMs)
           }
-          return connection.request(method, callParams ?? {}, {
-            ...callOptions,
-            timeoutMs: left,
-          })
+          return connection.request(
+            method,
+            callParams ?? {},
+            { ...callOptions, timeoutMs: left },
+            hookRun
+          )
         })
       case "ready":
-        return connection.request(method, callParams ?? {}, callOptions)
+        return connection.request(
+          method,
+          callParams ?? {},
+          callOptions,
+          hookRun
+        )
       case "stopped":
         return Promise.reject(
           new CodegError(ErrorCode.Unavailable, "the extension is stopping")
@@ -765,7 +781,7 @@ export function createRuntime(
     codeg = built
     if (normalized.mode === "migrate") {
       phase = "answered"
-      return { handlers: {} }
+      return { handlers: {}, hookScopedCalls: true }
     }
     phase = "activating"
     activateStartedAt = Date.now()
@@ -789,7 +805,12 @@ export function createRuntime(
       throw new CodegError(ErrorCode.Unavailable, "the extension is stopping")
     }
     phase = "answered"
-    const result: InitializeResult = { handlers: handlersSnapshot() }
+    // `hookScopedCalls`: host requests made by a hook handler carry its
+    // `hook/run`'s id (API 1.4), so Codeg applies the hook rule per call.
+    const result: InitializeResult = {
+      handlers: handlersSnapshot(),
+      hookScopedCalls: true,
+    }
     if (initialStatusBar.size > 0) {
       result.statusBar = [...initialStatusBar.values()]
     }
@@ -837,7 +858,7 @@ export function createRuntime(
     }
   }
 
-  connection.onRequest("hook/run", async (raw, signal) => {
+  connection.onRequest("hook/run", async (raw, signal, request) => {
     requireNormal("hook/run")
     if (!isObject(raw) || typeof raw.event !== "string") {
       throw new CodegError(
@@ -856,7 +877,7 @@ export function createRuntime(
     const payload = raw.payload
     const handler = hooks.get(hookEvent)
     if (handler === undefined) return null
-    const output = await runInHookScope(() =>
+    const output = await runInHookScope(request.id, () =>
       handler(payload, { signal, event: hookEvent })
     )
     const normalized = normalizeHookOutput(event, output)

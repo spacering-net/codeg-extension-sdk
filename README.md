@@ -29,12 +29,13 @@ for the UI kit (`/ui`).
 
 | SDK   | Host API | Codeg           |
 | ----- | -------- | --------------- |
+| 1.4.x | 1.4      | 0.54.0 or later |
 | 1.3.x | 1.3      | 0.54.0 or later |
 | 1.2.x | 1.2      | 0.54.0 or later |
 | 1.1.x | 1.1      | 0.54.0 or later |
 | 1.0.x | 1.0      | 0.54.0 or later |
 
-Extensions are new in Codeg 0.54.0, which serves host API 1.3.
+Extensions are new in Codeg 0.54.0, which serves host API 1.4.
 
 ## Example
 
@@ -78,9 +79,14 @@ made during `activate` is sent as soon as the handshake completes).
 `statusBar.set` and `nav.setBadge` called during `activate` go out with the
 handshake and show right away.
 
-While a hook runs, only read-only methods, `log`, `notify/*`, `ui/*`,
-`storage/*`, `settings/get` and `secrets/*` may be called; anything else fails
-with `invalid_state`. Return the hook's result first, then call.
+A hook handler, and whatever it starts until it returns, may only call
+read-only methods, `log`, `notify/*`, `ui/*`, `storage/*`, `settings/get` and
+`secrets/*`; anything else fails with `invalid_state`. Return the hook's
+result first, then call. The rule applies per call: an event handler or a
+command running while a hook runs calls as usual (the SDK tags each request a
+hook handler makes, and Codeg honours the tag from host API 1.4; with SDK 1.3
+and older, Codeg refuses those methods to the whole process while any hook
+runs).
 `permission.request` decisions use the Agent Client Protocol's spelling:
 `allow_once`, `allow_always`, `reject_once`, `reject_always` (or `ask`).
 Fields a hook does not take are dropped (and logged); a field it takes with
@@ -91,6 +97,14 @@ Every host method takes its params object and an optional
 `{ signal, timeoutMs }`; aborting sends `$/cancelRequest`. Failures reject
 with a `CodegError` whose `code` is one of `ErrorCode` (`CapabilityDenied`,
 `InvalidState`, …).
+
+Limits: `storage/*` keeps at most 5 MB per extension, counting the bytes of
+the keys and of the values' JSON together, and at most 10,000 keys; one value
+is at most 256 KB. A `storage/set` past the 5 MB or the 10,000 keys fails with
+`RateLimited` and changes nothing (one value over 256 KB: `InvalidParams`).
+`notify/toast`, `notify/system` and `notify/channel` share one rate limit per
+extension: a burst of 5, then 1 per second; past it a call fails with
+`RateLimited`.
 
 ## Testing
 
