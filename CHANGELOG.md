@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1
+
+- README only: npm and CI badges, an install section with the SDK, host API
+  and Codeg versions, links to Codeg's GitHub repository; the stale "Not
+  published yet" note is gone. No code changes.
+
 ## 1.3.0
 
 For Codeg's host API 1.3.
