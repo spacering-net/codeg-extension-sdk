@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
   applyTheme,
-  callMount,
   connect,
   ErrorCode,
   FRAME,
@@ -379,7 +378,7 @@ describe("frame bridge", () => {
     await expect(set).resolves.toEqual({})
   })
 
-  it("makes a mount point's calls with callMount, typed, when Codeg lists them", async () => {
+  it("makes a mount point's calls, typed, when Codeg lists them", async () => {
     const { doc } = fakeDocument(sampleText("frame-bootstrap.json"))
     const { parent, posted } = fakeParent()
     const pending = connect({ document: doc, parent })
@@ -409,7 +408,7 @@ describe("frame bridge", () => {
     ])
     expect(client.has("fileViewer/read")).toBe(true)
 
-    const read = callMount(client, "fileViewer/read", {})
+    const read = client.call("fileViewer/read", {})
     const sentRead = await host.next("fileViewer/read")
     expect(sentRead).toMatchObject({ method: "fileViewer/read", params: {} })
     host.send({
@@ -420,7 +419,7 @@ describe("frame bridge", () => {
     const file = await read
     expect(file.revision).toBe(3)
 
-    const write = callMount(client, "fileViewer/write", {
+    const write = client.call("fileViewer/write", {
       content: "# B",
       baseRevision: file.revision,
       save: true,
@@ -436,9 +435,9 @@ describe("frame bridge", () => {
   it("refuses the mount calls in a frame Codeg did not list them for", async () => {
     const { client } = await connected()
     expect(client.has("timelineItem/read")).toBe(false)
-    await expect(
-      callMount(client, "timelineItem/read", {})
-    ).rejects.toMatchObject({ code: ErrorCode.CapabilityDenied })
+    await expect(client.call("timelineItem/read", {})).rejects.toMatchObject({
+      code: ErrorCode.CapabilityDenied,
+    })
   })
 
   it("fails calls after frame/revoked", async () => {

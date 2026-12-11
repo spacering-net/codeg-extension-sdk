@@ -10,8 +10,8 @@
  * port: `request(name, input)` goes to the extension's process
  * (`panel/request` for this panel), `call(method, params)` to the host API
  * methods a frame may call and to the window methods (`ui/openUrl`,
- * `ui/open`, `ui/launchPanel`, `ui/setPageAction`); {@link callMount} makes a
- * mount point's calls (`fileViewer/read`, `fileViewer/write`,
+ * `ui/open`, `ui/launchPanel`, `ui/setPageAction`) and, in a mount point's
+ * frame, to its mount calls (`fileViewer/read`, `fileViewer/write`,
  * `timelineItem/read`); and Codeg pushes context
  * changes (theme, locale, workspace, conversation, launch) without rebuilding
  * the iframe, and the clicks on the page's header actions (`frame/action`).
@@ -25,7 +25,6 @@ import { CodegError, ErrorCode } from "../errors.js"
 import {
   FRAME,
   type FrameHostMethodName,
-  type FrameMountMethodName,
   type FrameMountMethods,
   type FrameWindowMethods,
   type HostMethods,
@@ -95,11 +94,12 @@ export type { Disposable } from "../disposable.js"
 
 /**
  * Params and result of every method a frame may {@link FrameClient.call}:
- * the frame-callable host API methods and the window methods. (The mount
- * calls are typed by {@link callMount}.)
+ * the frame-callable host API methods, the window methods and the mount
+ * calls.
  */
 export type FrameCallMethods = Pick<HostMethods, FrameHostMethodName> &
-  FrameWindowMethods
+  FrameWindowMethods &
+  FrameMountMethods
 
 /** The name of a method a frame may {@link FrameClient.call}. */
 export type FrameCallName = keyof FrameCallMethods
@@ -141,8 +141,14 @@ export interface FrameClient {
    * Calls a host API method a frame may call, or a window method
    * (`ui/openUrl`, `ui/open`, `ui/launchPanel`, `ui/setPageAction`). Fails with
    * `capability_denied` unless it is in {@link methods} (an older Codeg
-   * does not answer the window methods: check with {@link has}). For a
-   * mount point's calls use {@link callMount}.
+   * does not answer the window methods: check with {@link has}).
+   *
+   * The mount calls work only in a mount point's frame: a file viewer's
+   * panel reads the file with `fileViewer/read` and, when the viewer is
+   * `writable`, writes it with `fileViewer/write`; a timeline item's panel
+   * reads its item with `timelineItem/read`. Codeg lists all three in either
+   * kind of mount frame and answers only its own kind's (`method_not_found`
+   * for the others); elsewhere they fail with `capability_denied`.
    */
   call<M extends FrameCallName>(
     method: M,
@@ -200,36 +206,6 @@ export interface ConnectOptions {
    * them current (default `true`).
    */
   applyTheme?: boolean
-}
-
-/**
- * Makes one of the calls the Codeg window answers for the frame of a mount
- * point, typed: in a file viewer's panel `fileViewer/read` (the file as the
- * editor has it) and `fileViewer/write` (when the viewer is `writable`), in
- * a timeline item's panel `timelineItem/read` (the item it draws). Goes
- * through {@link FrameClient.call}, so it fails with `capability_denied` in
- * a frame Codeg did not list the call for (any other panel). Codeg lists all
- * three in either kind of mount frame and answers only its own kind's
- * (`method_not_found` for the others).
- *
- * ```ts
- * const file = await callMount(codeg, "fileViewer/read", {})
- * await callMount(codeg, "fileViewer/write", { content, baseRevision: file.revision })
- * ```
- */
-export function callMount<M extends FrameMountMethodName>(
-  client: FrameClient,
-  method: M,
-  params: FrameMountMethods[M]["params"],
-  options?: CallOptions
-): Promise<FrameMountMethods[M]["result"]> {
-  const call = client.call as unknown as (
-    this: FrameClient,
-    method: string,
-    params: unknown,
-    options?: CallOptions
-  ) => Promise<FrameMountMethods[M]["result"]>
-  return call.call(client, method, params, options)
 }
 
 /** How long {@link connect} waits for `frame/ready` by default. */

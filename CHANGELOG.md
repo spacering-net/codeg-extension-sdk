@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.2
+
+- Frames: `FrameClient.call` takes the mount calls directly, typed
+  (`FrameCallMethods` now includes `FrameMountMethods`):
+  `codeg.call("fileViewer/read", {})` and so on. `callMount` from 1.4.1 is
+  gone; call `codeg.call` instead.
+
 ## 1.4.1
 
 - Frames: `callMount(client, method, params)` makes a mount point's calls,
