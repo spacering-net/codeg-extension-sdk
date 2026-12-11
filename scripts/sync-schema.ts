@@ -400,6 +400,12 @@ function generateMeta(docs: Map<string, JsonObject>, defs: JsonObject): string {
     frame["x-codeg-window-calls"] ?? [],
     "x-codeg-window-calls"
   ).map((e) => asObject(e, "window call"))
+  // The calls only a mount point's frame may make (a file viewer's, a
+  // timeline item's); an older contract has none.
+  const mountCalls = asArray(
+    frame["x-codeg-mount-calls"] ?? [],
+    "x-codeg-mount-calls"
+  ).map((e) => asObject(e, "mount call"))
 
   const typeNames: string[] = ["Capability"]
   for (const m of methods) typeNames.push(m.params, m.result)
@@ -411,6 +417,7 @@ function generateMeta(docs: Map<string, JsonObject>, defs: JsonObject): string {
     typeNames.push(typeOf(m.params), typeOf(m.result))
   for (const m of windowCalls)
     typeNames.push(typeOf(m.params), typeOf(m.result))
+  for (const m of mountCalls) typeNames.push(typeOf(m.params), typeOf(m.result))
 
   const L: string[] = [
     BANNER,
@@ -665,6 +672,36 @@ function generateMeta(docs: Map<string, JsonObject>, defs: JsonObject): string {
     "",
     "/** The name of a window method. */",
     "export type FrameWindowMethodName = keyof FrameWindowMethods",
+    "",
+    "/**",
+    " * Params and result of every mount call, by name: the calls the Codeg window",
+    " * answers only for the frame of a mount point (a file viewer's panel, a",
+    " * timeline item's panel), which lists them in `frame/ready`'s `methods`.",
+    " */",
+    "export interface FrameMountMethods {"
+  )
+  for (const m of mountCalls) {
+    if (typeof m.summary === "string") L.push(`  /** ${m.summary} */`)
+    L.push(
+      `  ${q(String(m.name))}: {`,
+      `    kind: ${q(String(m.kind))}`,
+      `    params: ${typeOf(m.params)}`,
+      `    result: ${m.kind === "request" ? typeOf(m.result) : "null"}`,
+      "  }"
+    )
+  }
+  L.push(
+    "}",
+    "",
+    "/** The mount calls, in Codeg's order. */",
+    "export const FRAME_MOUNT_METHODS = ["
+  )
+  for (const m of mountCalls) L.push(`  ${q(String(m.name))},`)
+  L.push(
+    "] as const",
+    "",
+    "/** The name of a mount call. */",
+    "export type FrameMountMethodName = keyof FrameMountMethods",
     ""
   )
   return L.join("\n")

@@ -33,6 +33,10 @@ import type {
   EmptyParams,
   EmptyResult,
   ExtensionEvent,
+  FileViewerDocument,
+  FileViewerReadParams,
+  FileViewerWriteParams,
+  FileViewerWriteResult,
   Folder,
   FolderList,
   FrameActionParams,
@@ -111,6 +115,8 @@ import type {
   Task,
   TaskChangedEvent,
   TaskList,
+  TimelineItem,
+  TimelineItemReadParams,
   ToastParams,
   ToolCallParams,
   ToolCalledEvent,
@@ -1223,3 +1229,36 @@ export const FRAME_WINDOW_METHODS = [
 
 /** The name of a window method. */
 export type FrameWindowMethodName = keyof FrameWindowMethods
+
+/**
+ * Params and result of every mount call, by name: the calls the Codeg window
+ * answers only for the frame of a mount point (a file viewer's panel, a
+ * timeline item's panel), which lists them in `frame/ready`'s `methods`.
+ */
+export interface FrameMountMethods {
+  "fileViewer/read": {
+    kind: "request"
+    params: FileViewerReadParams
+    result: FileViewerDocument
+  }
+  "fileViewer/write": {
+    kind: "request"
+    params: FileViewerWriteParams
+    result: FileViewerWriteResult
+  }
+  "timelineItem/read": {
+    kind: "request"
+    params: TimelineItemReadParams
+    result: TimelineItem
+  }
+}
+
+/** The mount calls, in Codeg's order. */
+export const FRAME_MOUNT_METHODS = [
+  "fileViewer/read",
+  "fileViewer/write",
+  "timelineItem/read",
+] as const
+
+/** The name of a mount call. */
+export type FrameMountMethodName = keyof FrameMountMethods

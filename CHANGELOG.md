@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.4.1
+
+- Frames: `callMount(client, method, params)` makes a mount point's calls,
+  typed: `fileViewer/read` (→ `FileViewerDocument`), `fileViewer/write`
+  (`FileViewerWriteParams` → `FileViewerWriteResult`) and
+  `timelineItem/read` (→ `TimelineItem`), no cast needed. Codeg lists them
+  in `frame/ready`'s `methods` only in a mount point's frame (elsewhere
+  they fail with `capability_denied`) and answers only its own kind's. New
+  exports `FrameMountMethods`, `FrameMountMethodName` and
+  `FRAME_MOUNT_METHODS`, generated from the schema's `x-codeg-mount-calls`.
+  `FrameClient`, `FrameCallName` and `FrameCallMethods` are unchanged.
+  No change for Codeg: the schema is still the one of codeg ac31aba97.
+
 ## 1.4.0
 
 For Codeg's host API 1.4.

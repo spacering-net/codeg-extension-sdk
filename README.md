@@ -193,6 +193,26 @@ panels), all API 1.2, and `ui/setPageAction` (API 1.3, below). `call` and `has` 
 older Codeg `has("ui/openUrl")` is `false` and the call fails with
 `capability_denied`.
 
+The frame of a mount point also has its mount calls (`FRAME_MOUNT_METHODS`),
+made with `callMount` (SDK 1.4.1): a file viewer's panel reads the file with
+`fileViewer/read {}` (→ `{path, content, revision, writable}`) and, when
+`writable`, writes it with `fileViewer/write {content, baseRevision, save?}`
+(→ `{revision}`; `conflict` when the file changed meanwhile); a timeline
+item's panel reads its item with `timelineItem/read {}`. Codeg lists the
+three in any mount frame and answers only its own kind's; in other frames
+they fail with `capability_denied`.
+
+```ts
+import { callMount, connect } from "@spacering-net/codeg-extension/frame"
+
+const codeg = await connect()
+const file = await callMount(codeg, "fileViewer/read", {})
+await callMount(codeg, "fileViewer/write", {
+  content: file.content.toUpperCase(),
+  baseRevision: file.revision,
+})
+```
+
 A panel opened with `ui/launchPanel` or the declarative `codeg.launchPanel`
 action finds its `launch` value in `context.launch` (`{id, data}`): in the
 first context when it opens, in a `frame/context` when it was open already.

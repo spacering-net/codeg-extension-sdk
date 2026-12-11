@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
   applyTheme,
+  callMount,
   connect,
   ErrorCode,
   FRAME,
+  FRAME_MOUNT_METHODS,
   FRAME_WINDOW_METHODS,
   readBootstrap,
   type ConnectOptions,
@@ -375,6 +377,68 @@ describe("frame bridge", () => {
     })
     host.send({ jsonrpc: "2.0", id: sent.id, result: {} })
     await expect(set).resolves.toEqual({})
+  })
+
+  it("makes a mount point's calls with callMount, typed, when Codeg lists them", async () => {
+    const { doc } = fakeDocument(sampleText("frame-bootstrap.json"))
+    const { parent, posted } = fakeParent()
+    const pending = connect({ document: doc, parent })
+    const port = posted[0]?.ports[0]
+    if (port === undefined) throw new Error("no port was posted")
+    const host = fakeHost(port)
+    const ready = sample("frame-ready.json") as {
+      params: { methods: string[] }
+    }
+    // A mount frame: Codeg lists all three mount calls there.
+    host.send({
+      ...ready,
+      params: {
+        ...ready.params,
+        methods: [...ready.params.methods, ...FRAME_MOUNT_METHODS],
+      },
+    })
+    const client = await pending
+    cleanups.push(() => {
+      client.close()
+      host.close()
+    })
+    expect(FRAME_MOUNT_METHODS).toEqual([
+      "fileViewer/read",
+      "fileViewer/write",
+      "timelineItem/read",
+    ])
+    expect(client.has("fileViewer/read")).toBe(true)
+
+    const read = callMount(client, "fileViewer/read", {})
+    const sentRead = await host.next("fileViewer/read")
+    expect(sentRead).toMatchObject({ method: "fileViewer/read", params: {} })
+    host.send({
+      jsonrpc: "2.0",
+      id: sentRead.id,
+      result: { path: "a.md", content: "# A", revision: 3, writable: true },
+    })
+    const file = await read
+    expect(file.revision).toBe(3)
+
+    const write = callMount(client, "fileViewer/write", {
+      content: "# B",
+      baseRevision: file.revision,
+      save: true,
+    })
+    const sentWrite = await host.next("fileViewer/write")
+    expect(sentWrite).toMatchObject({
+      params: { content: "# B", baseRevision: 3, save: true },
+    })
+    host.send({ jsonrpc: "2.0", id: sentWrite.id, result: { revision: 4 } })
+    await expect(write).resolves.toEqual({ revision: 4 })
+  })
+
+  it("refuses the mount calls in a frame Codeg did not list them for", async () => {
+    const { client } = await connected()
+    expect(client.has("timelineItem/read")).toBe(false)
+    await expect(
+      callMount(client, "timelineItem/read", {})
+    ).rejects.toMatchObject({ code: ErrorCode.CapabilityDenied })
   })
 
   it("fails calls after frame/revoked", async () => {

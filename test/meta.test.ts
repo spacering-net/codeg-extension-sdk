@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   EVENTS,
   FRAME_HOST_METHODS,
+  FRAME_MOUNT_METHODS,
   FRAME_WINDOW_METHODS,
   HOOKS,
   HOST_METHODS,
@@ -31,6 +32,21 @@ describe("generated method table", () => {
     const hostNames = new Set<string>(HOST_METHODS.map((m) => m.name))
     for (const name of FRAME_WINDOW_METHODS) {
       expect(hostNames.has(name), name).toBe(false)
+    }
+  })
+
+  it("lists the mount calls apart from the host and window methods", () => {
+    expect([...FRAME_MOUNT_METHODS]).toEqual([
+      "fileViewer/read",
+      "fileViewer/write",
+      "timelineItem/read",
+    ])
+    const known = new Set<string>([
+      ...HOST_METHODS.map((m) => m.name),
+      ...FRAME_WINDOW_METHODS,
+    ])
+    for (const name of FRAME_MOUNT_METHODS) {
+      expect(known.has(name), name).toBe(false)
     }
   })
 

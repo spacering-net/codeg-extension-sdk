@@ -10,7 +10,9 @@
  * port: `request(name, input)` goes to the extension's process
  * (`panel/request` for this panel), `call(method, params)` to the host API
  * methods a frame may call and to the window methods (`ui/openUrl`,
- * `ui/open`, `ui/launchPanel`, `ui/setPageAction`), and Codeg pushes context
+ * `ui/open`, `ui/launchPanel`, `ui/setPageAction`); {@link callMount} makes a
+ * mount point's calls (`fileViewer/read`, `fileViewer/write`,
+ * `timelineItem/read`); and Codeg pushes context
  * changes (theme, locale, workspace, conversation, launch) without rebuilding
  * the iframe, and the clicks on the page's header actions (`frame/action`).
  *
@@ -23,6 +25,8 @@ import { CodegError, ErrorCode } from "../errors.js"
 import {
   FRAME,
   type FrameHostMethodName,
+  type FrameMountMethodName,
+  type FrameMountMethods,
   type FrameWindowMethods,
   type HostMethods,
 } from "../generated/meta.js"
@@ -42,17 +46,24 @@ import { JsonRpcConnection, type MessageChannelLike } from "../internal/rpc.js"
 export {
   FRAME,
   FRAME_HOST_METHODS,
+  FRAME_MOUNT_METHODS,
   FRAME_WINDOW_METHODS,
 } from "../generated/meta.js"
 export type {
   FrameDirection,
   FrameHostMethodName,
   FrameMethods,
+  FrameMountMethodName,
+  FrameMountMethods,
   FrameWindowMethodName,
   FrameWindowMethods,
 } from "../generated/meta.js"
 export type {
   EmptyResult,
+  FileViewerDocument,
+  FileViewerReadParams,
+  FileViewerWriteParams,
+  FileViewerWriteResult,
   FrameActionParams,
   FrameBootstrap,
   FrameContext,
@@ -75,6 +86,8 @@ export type {
   PanelPlacement,
   SetPageActionParams,
   ThemeMode,
+  TimelineItem,
+  TimelineItemReadParams,
 } from "../generated/types.js"
 export { CodegError, ErrorCode, isCodegError } from "../errors.js"
 export type { CallOptions } from "../call-options.js"
@@ -82,7 +95,8 @@ export type { Disposable } from "../disposable.js"
 
 /**
  * Params and result of every method a frame may {@link FrameClient.call}:
- * the frame-callable host API methods and the window methods.
+ * the frame-callable host API methods and the window methods. (The mount
+ * calls are typed by {@link callMount}.)
  */
 export type FrameCallMethods = Pick<HostMethods, FrameHostMethodName> &
   FrameWindowMethods
@@ -127,7 +141,8 @@ export interface FrameClient {
    * Calls a host API method a frame may call, or a window method
    * (`ui/openUrl`, `ui/open`, `ui/launchPanel`, `ui/setPageAction`). Fails with
    * `capability_denied` unless it is in {@link methods} (an older Codeg
-   * does not answer the window methods: check with {@link has}).
+   * does not answer the window methods: check with {@link has}). For a
+   * mount point's calls use {@link callMount}.
    */
   call<M extends FrameCallName>(
     method: M,
@@ -185,6 +200,36 @@ export interface ConnectOptions {
    * them current (default `true`).
    */
   applyTheme?: boolean
+}
+
+/**
+ * Makes one of the calls the Codeg window answers for the frame of a mount
+ * point, typed: in a file viewer's panel `fileViewer/read` (the file as the
+ * editor has it) and `fileViewer/write` (when the viewer is `writable`), in
+ * a timeline item's panel `timelineItem/read` (the item it draws). Goes
+ * through {@link FrameClient.call}, so it fails with `capability_denied` in
+ * a frame Codeg did not list the call for (any other panel). Codeg lists all
+ * three in either kind of mount frame and answers only its own kind's
+ * (`method_not_found` for the others).
+ *
+ * ```ts
+ * const file = await callMount(codeg, "fileViewer/read", {})
+ * await callMount(codeg, "fileViewer/write", { content, baseRevision: file.revision })
+ * ```
+ */
+export function callMount<M extends FrameMountMethodName>(
+  client: FrameClient,
+  method: M,
+  params: FrameMountMethods[M]["params"],
+  options?: CallOptions
+): Promise<FrameMountMethods[M]["result"]> {
+  const call = client.call as unknown as (
+    this: FrameClient,
+    method: string,
+    params: unknown,
+    options?: CallOptions
+  ) => Promise<FrameMountMethods[M]["result"]>
+  return call.call(client, method, params, options)
 }
 
 /** How long {@link connect} waits for `frame/ready` by default. */
