@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.0
+
+For Codeg's host API 1.5 (Codeg 0.57.0).
+
+- Status bar popovers: a manifest's `contributes.statusBar[]` entry takes
+  `popover`, the id of one of the extension's panels
+  (`StatusBarContribution.popover`). A click opens that panel in a popover
+  above the item instead of running its `command`. Codeg before 0.57.0
+  refuses a manifest with a `popover`: set `"codeg": ">=0.57.0"`.
+- `statusBar.set` takes `compactText` (`StatusBarItemUpdate.compactText`, at
+  most 24 characters): the text a narrow status bar shows instead of the icon
+  alone. Older Codeg ignores it.
+- `API_VERSION` is 1.5. Schema synced from codeg b56913a50.
+
 ## 1.4.2
 
 - Frames: `FrameClient.call` takes the mount calls directly, typed

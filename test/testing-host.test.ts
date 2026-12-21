@@ -473,7 +473,11 @@ describe("testing host", () => {
       text: "0 blocked",
     })
     expect(host.navBadges.get("board")).toEqual({ panel: "board", count: 3 })
-    saved?.statusBar.set("blocked", { text: "1 blocked", tone: "warning" })
+    saved?.statusBar.set("blocked", {
+      text: "1 blocked",
+      compactText: "1",
+      tone: "warning",
+    })
     saved?.nav.setBadge("board", 0)
     saved?.panels.post("issue", { state: { "/status": "Done" } })
     // A round trip lets the notifications arrive.
@@ -481,6 +485,7 @@ describe("testing host", () => {
     expect(host.statusBar.get("blocked")).toEqual({
       id: "blocked",
       text: "1 blocked",
+      compactText: "1",
       tone: "warning",
     })
     expect(host.navBadges.get("board")).toEqual({ panel: "board", count: 0 })

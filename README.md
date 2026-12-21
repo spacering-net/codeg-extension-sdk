@@ -29,13 +29,15 @@ for the UI kit (`/ui`).
 
 | SDK   | Host API | Codeg           |
 | ----- | -------- | --------------- |
+| 1.5.x | 1.5      | 0.57.0 or later |
 | 1.4.x | 1.4      | 0.54.0 or later |
 | 1.3.x | 1.3      | 0.54.0 or later |
 | 1.2.x | 1.2      | 0.54.0 or later |
 | 1.1.x | 1.1      | 0.54.0 or later |
 | 1.0.x | 1.0      | 0.54.0 or later |
 
-Extensions are new in Codeg 0.54.0, which serves host API 1.4.
+Extensions are new in Codeg 0.54.0, which serves host API 1.4; Codeg 0.57.0
+serves host API 1.5.
 
 ## Example
 
@@ -78,6 +80,16 @@ one inside `activate`: start the work and let it finish later (a request
 made during `activate` is sent as soon as the handshake completes).
 `statusBar.set` and `nav.setBadge` called during `activate` go out with the
 handshake and show right away.
+
+Each `statusBar.set` replaces the item's whole state: `text` (at most 64
+characters), `compactText` (at most 24, API 1.5: what a narrow status bar
+shows instead of the icon alone), `icon`, `tone`, `tooltip`, `command` and
+`hidden`. A status bar entry in the manifest can name one of the extension's
+panels as its `popover` (API 1.5, `contributes.statusBar[].popover`): a click
+then opens that panel in a popover above the item instead of running the
+item's `command`. The panel can be of any `ui` and needs no placement of its
+own. Codeg before 0.57.0 ignores `compactText` but refuses a manifest with a
+`popover`, so an extension that declares one sets `"codeg": ">=0.57.0"`.
 
 A hook handler, and whatever it starts until it returns, may only call
 read-only methods, `log`, `notify/*`, `ui/*`, `storage/*`, `settings/get` and

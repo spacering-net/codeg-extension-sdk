@@ -2539,6 +2539,11 @@ export interface StatusBarContribution {
    * Which side it sits on.
    */
   alignment?: "left" | "right"
+  /**
+   * Optional panel id (`contributes.panels`) opened as an anchored popover
+   * above this status bar item on click.
+   */
+  popover?: ContributionId | null
 }
 /**
  * A hook the extension handles.
@@ -4341,7 +4346,7 @@ export interface FrameTheme {
    * Codeg's CSS custom properties and their current values, e.g.
    * `{"--background": "oklch(1 0 0)"}`. Includes `--font-sans` (the
    * interface font) and, only while Codeg shows a workspace background,
-   * `--ws-surface-alpha` (the panels' opacity, 0.3–1).
+   * `--ws-surface-alpha` (the panels' opacity, 0–1).
    */
   variables: {
     [k: string]: string
@@ -4559,7 +4564,7 @@ export interface FrameTheme1 {
    * Codeg's CSS custom properties and their current values, e.g.
    * `{"--background": "oklch(1 0 0)"}`. Includes `--font-sans` (the
    * interface font) and, only while Codeg shows a workspace background,
-   * `--ws-surface-alpha` (the panels' opacity, 0.3–1).
+   * `--ws-surface-alpha` (the panels' opacity, 0–1).
    */
   variables: {
     [k: string]: string
@@ -5438,6 +5443,11 @@ export interface StatusBarItemUpdate {
    * The text, at most 64 characters.
    */
   text?: string
+  /**
+   * Shorter text shown in compact/narrow status bars instead of collapsing
+   * to an icon alone, at most 24 characters.
+   */
+  compactText?: string | null
   /**
    * A Lucide icon name shown before the text, e.g. `bug`.
    */
