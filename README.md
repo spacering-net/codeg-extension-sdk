@@ -29,6 +29,7 @@ for the UI kit (`/ui`).
 
 | SDK   | Host API | Codeg           |
 | ----- | -------- | --------------- |
+| 1.6.x | 1.6      | 0.59.0 or later |
 | 1.5.x | 1.5      | 0.57.0 or later |
 | 1.4.x | 1.4      | 0.54.0 or later |
 | 1.3.x | 1.3      | 0.54.0 or later |
@@ -37,7 +38,7 @@ for the UI kit (`/ui`).
 | 1.0.x | 1.0      | 0.54.0 or later |
 
 Extensions are new in Codeg 0.54.0, which serves host API 1.4; Codeg 0.57.0
-serves host API 1.5.
+serves host API 1.5, and Codeg 0.59.0 host API 1.6.
 
 ## Example
 
@@ -226,6 +227,15 @@ A panel opened with `ui/launchPanel` or the declarative `codeg.launchPanel`
 action finds its `launch` value in `context.launch` (`{id, data}`): in the
 first context when it opens, in a `frame/context` when it was open already.
 Each launch has a new `id`; act on an `id` once.
+
+Codeg unmounts a page as soon as the user leaves it and loads it again when
+they come back, so keep what must last in `storage/*` or the process. With
+`"keepPagesAlive": true` at the manifest's top level (API 1.6; at least one
+panel needs the `page` placement) the extension's pages stay mounted, hidden:
+their state is kept, their timers keep running and they keep using memory. It
+is a default: the user can change it in the extension's settings, so a page
+has to work either way. Codeg before 0.59.0 refuses a manifest with it, so
+such an extension sets `"codeg": ">=0.59.0"`.
 
 A panel with the `page` placement can declare up to three icon buttons that
 Codeg draws in the window's top-right corner while it is shown as a page

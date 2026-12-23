@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.0
+
+For Codeg's host API 1.6 (Codeg 0.59.0).
+
+- Pages kept open in the background: a manifest takes `keepPagesAlive`
+  (`Manifest.keepPagesAlive`). With `true`, the extension's pages stay
+  mounted, hidden, while the user is on another page. It is a default the
+  user can change in the extension's settings, and needs a panel with the
+  `page` placement. Codeg before 0.59.0 refuses a manifest with it: set
+  `"codeg": ">=0.59.0"`.
+- Without it, Codeg 0.59.0 unmounts a page as soon as the user leaves it;
+  earlier versions kept the last five.
+- `API_VERSION` is 1.6. Schema synced from codeg abaf2bbed.
+
 ## 1.5.0
 
 For Codeg's host API 1.5 (Codeg 0.57.0).

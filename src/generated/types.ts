@@ -5684,6 +5684,15 @@ export interface Manifest {
    */
   runtime?: RuntimeSpec | null
   /**
+   * API 1.6: whether the extension's pages stay mounted once opened,
+   * hidden, while the user is on another page (the conversations, another
+   * extension's page): their state is kept, and so is the memory they
+   * use. Only the default: the user can change it per extension. Absent:
+   * a page is unmounted as soon as it is left. Needs a panel with the
+   * `page` placement; tabs of the workspace side panel are not concerned.
+   */
+  keepPagesAlive?: boolean
+  /**
    * What the extension may do through Codeg.
    */
   capabilities?: Capability[]
