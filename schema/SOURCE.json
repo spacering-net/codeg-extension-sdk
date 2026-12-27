@@ -1,7 +1,7 @@
 {
   "repo": "https://github.com/spacering-net/codeg",
-  "ref": "abaf2bbed",
-  "commit": "abaf2bbed810213f852604127732a5803067866a",
+  "ref": "1001c75db2a9e21b6c95abf288839784e5d518f7",
+  "commit": "1001c75db2a9e21b6c95abf288839784e5d518f7",
   "schemaDir": "src-tauri/crates/codeg-extension/schema",
   "files": [
     "README.md",
@@ -55,6 +55,8 @@
     "samples/protocol-shutdown.json",
     "samples/protocol-status-bar.json",
     "samples/protocol-tool-call.json",
+    "theme-decor-vectors.json",
+    "theme-drawing.schema.json",
     "tree-hash-vectors.json"
   ]
 }

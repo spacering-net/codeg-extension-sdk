@@ -8,13 +8,13 @@ The SDK for writing [Codeg](https://github.com/spacering-net/codeg) extensions.
 Published on npm as
 [`@spacering-net/codeg-extension`](https://www.npmjs.com/package/@spacering-net/codeg-extension).
 
-| Import                     | Runs in                           | What                                                                                                                                                                                                          |
-| -------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@spacering-net/codeg-extension`         | the extension process (Node ≥ 20) | `defineExtension`, the `codeg` object (host API by namespace, hooks, events, commands, panels, tools, mount points, status bar, nav badge, settings, storage, secrets, log), errors, the generated wire types |
+| Import                                   | Runs in                           | What                                                                                                                                                                                                                                          |
+| ---------------------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@spacering-net/codeg-extension`         | the extension process (Node ≥ 20) | `defineExtension`, the `codeg` object (host API by namespace, hooks, events, commands, panels, tools, mount points, status bar, nav badge, settings, storage, secrets, log), errors, the generated wire types                                 |
 | `@spacering-net/codeg-extension/frame`   | an iframe panel (browser)         | the bridge to Codeg: handshake, `request(name, input)`, host API calls a frame may make, window methods (`ui/openUrl`, `ui/open`, `ui/launchPanel`, `ui/setPageAction`), context updates (theme, locale, launch), page header actions, resize |
-| `@spacering-net/codeg-extension/spec`    | anywhere                          | json-render panel spec types and builders, Codeg's panel actions (`codeg.request`, `codeg.openConversation`, `codeg.launchPanel`, …)                                                                          |
-| `@spacering-net/codeg-extension/testing` | tests                             | `createTestHost()`: a fake Codeg that runs hooks, events, commands, panel requests and tools, fakes host methods and records calls                                                                            |
-| `@spacering-net/codeg-extension/ui`      | an iframe panel (React 19)        | Codeg's own UI components (Button, Select, Dialog, Drawer, Command, Table, …) and `cn`; `ui/markdown`: Markdown as Codeg shows it; `ui/styles.css`, `ui/theme.css`                                        |
+| `@spacering-net/codeg-extension/spec`    | anywhere                          | json-render panel spec types and builders, Codeg's panel actions (`codeg.request`, `codeg.openConversation`, `codeg.launchPanel`, …)                                                                                                          |
+| `@spacering-net/codeg-extension/testing` | tests                             | `createTestHost()`: a fake Codeg that runs hooks, events, commands, panel requests and tools, fakes host methods and records calls                                                                                                            |
+| `@spacering-net/codeg-extension/ui`      | an iframe panel (React 19)        | Codeg's own UI components (Button, Select, Dialog, Drawer, Command, Table, …) and `cn`; `ui/markdown`: Markdown as Codeg shows it; `ui/styles.css`, `ui/theme.css`                                                                            |
 
 Documentation lives in the Codeg docs, under "Extensions".
 
@@ -29,6 +29,7 @@ for the UI kit (`/ui`).
 
 | SDK   | Host API | Codeg           |
 | ----- | -------- | --------------- |
+| 1.7.x | 1.7      | after 0.60.0    |
 | 1.6.x | 1.6      | 0.59.0 or later |
 | 1.5.x | 1.5      | 0.57.0 or later |
 | 1.4.x | 1.4      | 0.54.0 or later |
@@ -154,7 +155,13 @@ other method with `host.mock(method, valueOrFunction)`, and check calls with
 
 ```ts
 // A declarative panel's spec, built in the process and pushed to Codeg.
-import { element, item, request, spec, state } from "@spacering-net/codeg-extension/spec"
+import {
+  element,
+  item,
+  request,
+  spec,
+  state,
+} from "@spacering-net/codeg-extension/spec"
 
 const board = spec("list", {
   list: { ...element("Stack", {}, ["row"]), repeat: { statePath: "/issues" } },
@@ -189,7 +196,10 @@ const current = spec("view", {
 
 ```ts
 // An iframe panel (ui: "frame"), bundled into the panel's HTML.
-import { connect, type FrameContext } from "@spacering-net/codeg-extension/frame"
+import {
+  connect,
+  type FrameContext,
+} from "@spacering-net/codeg-extension/frame"
 
 const codeg = await connect()
 const issues = await codeg.request("list", { project: "PROJ" })
@@ -272,6 +282,22 @@ background is on, and the interface font's file when Codeg sends one
 (`theme.font`: the interface font is one Codeg bundles), registered with
 `FontFace` under its family so `--font-sans` finds it.
 
+An extension theme may also paint components (`theme.decor`, API 1.7: frost on
+buttons, a glow around menus). `connect()` puts those looks on the page with
+the theme. The UI kit's components have them without doing anything; mark what
+you draw yourself with `data-decor-part`: `button`, `field`, `menu`,
+`menuItem`, `card` or `notice`:
+
+```tsx
+<div data-decor-part="card" className="rounded-2xl border bg-card">
+  …
+</div>
+```
+
+Give the page's outermost element no background of its own. `<body>` has
+Codeg's from the kit, and is transparent while Codeg shows a scene or a
+background image behind its panels.
+
 `autoResize()` follows the height of the page's `<body>`, growing and
 shrinking with it, so keep the body at its natural height (no
 `height: 100%` or `vh` sizes on it); pass an element to follow that one
@@ -288,7 +314,12 @@ that use the kit need it).
 
 ```tsx
 import { connect } from "@spacering-net/codeg-extension/frame"
-import { Badge, Button, Card, CardContent } from "@spacering-net/codeg-extension/ui"
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+} from "@spacering-net/codeg-extension/ui"
 import { Markdown } from "@spacering-net/codeg-extension/ui/markdown"
 import "@spacering-net/codeg-extension/ui/styles.css"
 
@@ -303,7 +334,9 @@ function Issue({ issue }: { issue: { key: string; body: string } }) {
         <Markdown onOpenLink={(url) => void codeg.call("ui/openUrl", { url })}>
           {issue.body}
         </Markdown>
-        <Button onClick={() => codeg.request("start", { key: issue.key })}>Start</Button>
+        <Button onClick={() => codeg.request("start", { key: issue.key })}>
+          Start
+        </Button>
       </CardContent>
     </Card>
   )

@@ -726,6 +726,36 @@ function addFont(
   }
 }
 
+/** The one `<style>` a theme's decor is in, and the mark its rules are under. */
+const DECOR_STYLE_ID = "codeg-theme-decor"
+const DECOR_ATTRIBUTE = "data-theme-decor"
+
+/**
+ * Puts the looks the user's theme gives components (`theme.decor`) on the
+ * document `target` is the root of, or takes them off. Its rules are for a
+ * whole document: another element gets none.
+ */
+function applyDecor(
+  decor: FrameContext["theme"]["decor"],
+  target: HTMLElement
+): void {
+  const doc = target.ownerDocument ?? globalThis.document
+  if (doc === undefined || doc.documentElement !== target) return
+  const current = doc.getElementById(DECOR_STYLE_ID)
+  if (typeof decor !== "string" || decor === "") {
+    current?.remove()
+    target.removeAttribute(DECOR_ATTRIBUTE)
+    return
+  }
+  const style = current ?? doc.createElement("style")
+  if (style.textContent !== decor) style.textContent = decor
+  if (current === null) {
+    style.id = DECOR_STYLE_ID
+    doc.head.append(style)
+  }
+  target.setAttribute(DECOR_ATTRIBUTE, "")
+}
+
 /**
  * Sets Codeg's theme on an element: its CSS variables, and the `dark`
  * class / `color-scheme` for the mode. With the theme's `zoom` (Codeg's
@@ -736,7 +766,11 @@ function addFont(
  * surfaces, and goes when it is turned off. The theme's `font` (the
  * interface font's file, when it is one Codeg bundles) is registered with
  * the element's document as a `FontFace` under its family, so
- * `--font-sans` finds it.
+ * `--font-sans` finds it. The theme's `decor` (what the user's theme paints
+ * on buttons, inputs, menus, cards and so on, API 1.7) goes into a `<style>`
+ * of the document, with `data-theme-decor` on its root, when the element is
+ * that root: the UI kit's components have the looks from there, and so does
+ * what the page marks with `data-decor-part`.
  */
 export function applyTheme(context: FrameContext, element?: HTMLElement): void {
   const target = element ?? globalThis.document?.documentElement
@@ -780,6 +814,8 @@ export function applyTheme(context: FrameContext, element?: HTMLElement): void {
 
   // Older Codeg versions, and system fonts, have none.
   addFont(context.theme.font, target)
+  // Nor do older Codeg versions, and most themes, have these.
+  applyDecor(context.theme.decor, target)
 }
 
 /** What `frame/ready` carried, for code that keeps its own state. */

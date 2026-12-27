@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.7.0
+
+For Codeg's host API 1.7 (the first Codeg after 0.60.0).
+
+- Extension themes that dress components reach iframe panels:
+  `FrameTheme.decor` is a style sheet with the theme's looks for the current
+  mode. `connect()` (`applyTheme`) puts it on the page and takes it off with
+  the theme, so the UI kit's buttons, inputs, selects, menus, dialogs, cards,
+  switches, tabs, tooltips and scrollbars look as they do in Codeg. Nothing to
+  change in a panel that uses the kit; rebuild it with this version.
+- `data-decor-part` gives something the panel draws itself the same look:
+  `button`, `field`, `menu`, `menuItem`, `card` or `notice`.
+- A theme of an extension takes a `decor`
+  (`ThemeContribution`, `ThemeDecor`), and `schema/theme-drawing.schema.json`
+  is the schema of its drawings. Codeg 0.60.0 and older refuse a manifest
+  with it.
+- `API_VERSION` is 1.7. Schema synced from codeg 1001c75db.
+
 ## 1.6.0
 
 For Codeg's host API 1.6 (Codeg 0.59.0).

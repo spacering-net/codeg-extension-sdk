@@ -779,6 +779,15 @@ describe("frame bridge", () => {
     expect(root.props.has("--ws-surface-alpha")).toBe(false)
   })
 
+  it("applyTheme leaves an element that is not a document's root without the decor", () => {
+    const root = fakeRoot()
+    applyTheme(
+      { theme: { mode: "light", variables: {}, decor: "a{}" }, locale: "en" },
+      root.element
+    )
+    expect(root.attributes.has("data-theme-decor")).toBe(false)
+  })
+
   describe("applyTheme and the theme's font", () => {
     /** A fake `FontFace` and `document.fonts`, recording what is added. */
     function fakeFonts(failLoad = false) {
