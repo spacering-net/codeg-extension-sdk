@@ -1,7 +1,7 @@
 {
   "repo": "https://github.com/spacering-net/codeg",
-  "ref": "1001c75db2a9e21b6c95abf288839784e5d518f7",
-  "commit": "1001c75db2a9e21b6c95abf288839784e5d518f7",
+  "ref": "4ac6c76478c471b6110860678b3c2538712be3a3",
+  "commit": "4ac6c76478c471b6110860678b3c2538712be3a3",
   "schemaDir": "src-tauri/crates/codeg-extension/schema",
   "files": [
     "README.md",

@@ -2,7 +2,7 @@
 
 ## 1.7.0
 
-For Codeg's host API 1.7 (the first Codeg after 0.60.0).
+For Codeg's host API 1.7 (Codeg 0.61.0).
 
 - Extension themes that dress components reach iframe panels:
   `FrameTheme.decor` is a style sheet with the theme's looks for the current
@@ -16,7 +16,9 @@ For Codeg's host API 1.7 (the first Codeg after 0.60.0).
   (`ThemeContribution`, `ThemeDecor`), and `schema/theme-drawing.schema.json`
   is the schema of its drawings. Codeg 0.60.0 and older refuse a manifest
   with it.
-- `API_VERSION` is 1.7. Schema synced from codeg 1001c75db.
+- The event of a finished turn has `failure`: what the turn failed on, when
+  the agent said so. A turn that failed may end `end_turn` all the same.
+- `API_VERSION` is 1.7. Schema synced from codeg 4ac6c7647.
 
 ## 1.6.0
 
